@@ -41,4 +41,6 @@ Only list facts checked against a real `appinfo.vdf` (checked 2026-12-07, Steam 
   through quit/relaunch and after opening the store page, and renaming it back works.
 - `sortas` does not occur in the file at all (not in any app, not in the string table).
   `set-sortas` appends the key to the end of the string table so existing indices stay valid.
-  Whether Steam accepts the added key and sorts by it is pending `docs/manual-test-set-sortas.md`.
+  Confirmed by the user's manual test (2026-12-07): string table went 1646 -> 1647, Steam
+  accepted the added key, the library sorted BG3 by sortas ("ZZZ …" moved it to the bottom)
+  while still showing its real name, and the sortas was still in the file afterwards.

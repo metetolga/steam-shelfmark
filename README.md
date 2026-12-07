@@ -42,13 +42,13 @@ ctest --test-dir build
 
 `set-name` and `set-sortas` refuse while Steam is running, writes a timestamped backup next to
 the file, writes a temp file, re-parses and checks it, then renames it into place.
-`set-name` has been checked against a real Steam; `set-sortas` is experimental
-until `docs/manual-test-set-sortas.md` has been run.
+Both have been checked against a real Steam on macOS (see `docs/manual-test-set-*.md`).
 
 ## Roadmap
 
 1. **Parser + round-trip**: confirmed on a real v29 file.
-2. **Rename** ← you are here. `set-name` done and checked in Steam; `set-sortas` done, manual test pending.
-3. **Overrides file**: JSON of `appid → {name, sortas}`, plus `apply` to reapply everything.
+2. **Rename**: `set-name` and `set-sortas`, both checked in Steam.
+3. **Overrides file** ← next.
+   JSON of `appid → {name, sortas}`, plus `apply` to reapply everything.
 4. **macOS app**: SwiftUI table + search, "quit Steam → patch → relaunch" button,
    calling the core through Swift/C++ interop.
