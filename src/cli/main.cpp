@@ -158,6 +158,7 @@ struct Command {
   std::string_view summary;
   std::string_view details;
   int (*run)(const Invocation&);
+  int (*runWithoutFile)(const Args&) = nullptr;  // set instead of `run` for commands that don't read appinfo.vdf
 };
 
 // A bad app id is wrong usage (exit 2), not a runtime error.
@@ -202,6 +203,12 @@ const Command kCommands[] = {
        if (!f.name && !f.sortas) f = {.name = true, .sortas = true};
        return cli::cmdRemove(in.ctx, appIdArg(in), f);
      }},
+    {"backups", "", 0, 0, 0, Section::Rename,
+     "list appinfo.vdf backups and how to restore one",
+     "Every write backs up appinfo.vdf first. Backups of Steam's own file go to\n"
+     "~/Library/Application Support/steam-shelfmark/backups/; a file given with\n"
+     "-f is backed up next to itself. The newest 10 are kept.",
+     nullptr, [](const Args& args) { return cli::cmdBackups(args.appinfoPath); }},
     {"list", "[filter]", 0, 1, 0, Section::Inspect,
      "app IDs and names (case-insensitive filter)", "",
      [](const Invocation& in) {
@@ -403,6 +410,7 @@ int run(std::span<char*> argv) {
     throw UsageError(std::string(e.what()) + "\nusage: " + synopsis(*c), std::string(c->name));
   }
 
+  if (c->runWithoutFile) return c->runWithoutFile(args);
   const auto bytes = cli::readAppinfo(args.appinfoPath, !args.appinfoGiven);
   const auto file = [&] {
     try {

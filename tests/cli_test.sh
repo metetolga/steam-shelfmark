@@ -86,6 +86,33 @@ check "bad overrides file left alone" grep -F -q nmae "$OV"
 out=$("$BIN" apply --bogus 2>&1 || true)
 check "unknown option rejected" has "$out" "unknown option --bogus"
 
+# Backups: listed newest first; only the newest 10 kept.
+"$FIXTURE" "$VDF" 29
+rm -f "$OV" "$T"/appinfo.vdf.bak-*
+out=$(run backups)
+check "no backups yet" has "$out" "no backups of $VDF yet"
+i=0
+while [ $i -lt 12 ]; do run set-name 70 "HL $i" >/dev/null; i=$((i + 1)); done
+check "only 10 backups kept" test "$(ls "$T" | grep -c '^appinfo.vdf.bak-')" -eq 10
+out=$(run backups)
+check "backups listed" has "$out" "newest first"
+check "restore hint" has "$out" "cp \"$T/appinfo.vdf.bak-"
+newest=$(printf '%s\n' "$out" | sed -n '2s/^  \(.*\)  ([0-9]* KB)$/\1/p')
+check "newest backup listed first" test -n "$newest"
+check "newest backup has the previous name" test "$("$BIN" name 70 -f "$newest")" = "HL 10"
+check "backups works on a broken appinfo.vdf" sh -c "printf junk > '$T/broken.vdf' && '$BIN' backups -f '$T/broken.vdf' >/dev/null"
+
+# Steam's own file (faked under the test HOME): backups go to our folder, and
+# old ones next to appinfo.vdf are pointed out. Read-only, so no Steam check.
+steam="$HOME/Library/Application Support/Steam/appcache"
+mkdir -p "$steam"
+"$FIXTURE" "$steam/appinfo.vdf" 29
+: > "$steam/appinfo.vdf.bak-20260101-000000"
+out=$("$BIN" --overrides "$OV" backups)
+check "steam backups go to our folder" has "$out" "they go to $HOME/Library/Application Support/steam-shelfmark/backups"
+check "old backups next to appinfo.vdf pointed out" has "$out" "1 older backup(s) next to appinfo.vdf"
+rm -rf "$HOME/Library/Application Support/Steam"
+
 # Usage errors: exit 2 with a specific message; help and version: exit 0.
 check "--version" has "$("$BIN" --version)" "steam-shelfmark "
 check "help exits 0" test "$(code "$BIN" --help)" -eq 0

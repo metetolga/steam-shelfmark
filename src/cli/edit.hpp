@@ -38,5 +38,10 @@ int cmdApply(const Context& ctx);
 int cmdListOverrides(const Context& ctx);
 // Restore the recorded originals in appinfo.vdf, then forget the edit.
 int cmdRemove(const Context& ctx, std::uint32_t appId, shelfmark::RevertFields fields);
+// List the backups of `appinfoPath`, newest first, with how to restore one.
+// Doesn't read appinfo.vdf, so it works when that file is broken.
+int cmdBackups(const std::filesystem::path& appinfoPath);
+
+inline constexpr std::size_t kBackupsKept = 10;
 
 }  // namespace cli

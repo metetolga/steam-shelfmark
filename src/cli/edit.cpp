@@ -35,6 +35,13 @@ void requireSteamStopped(const fs::path& appinfoPath) {
 }
 
 
+// Steam's own file is backed up into our folder; a file given with -f next
+// to itself, so the two never mix.
+BackupPolicy backupPolicy(const fs::path& appinfoPath) {
+  if (isSteamsOwnFile(appinfoPath)) return {.dir = defaultBackupDir(), .keep = kBackupsKept};
+  return {.dir = appinfoPath.parent_path().empty() ? fs::path(".") : appinfoPath.parent_path(), .keep = kBackupsKept};
+}
+
 std::optional<std::string> commonString(const AppInfoFile& f, std::uint32_t id, std::string_view key) {
   const AppEntry* e = f.find(id);
   const KvNode* n = e ? e->data.findPath({"appinfo", "common", key}) : nullptr;
@@ -119,7 +126,8 @@ void commit(const Context& ctx, const AppInfoFile* edited, const std::set<std::u
     const fs::path backup =
         safeReplace(ctx.appinfoPath, bytes,
                     {.validate = [&](std::span<const std::uint8_t> written) { checkEncoding(*edited, written); },
-                     .beforeCommit = [&] { requireSteamStopped(ctx.appinfoPath); }});
+                     .beforeCommit = [&] { requireSteamStopped(ctx.appinfoPath); }},
+                    backupPolicy(ctx.appinfoPath));
     std::cout << "backup " << backup.string() << "\n"
               << "wrote " << ctx.appinfoPath.string() << "\n";
   };
@@ -318,6 +326,34 @@ int cmdRemove(const Context& ctx, std::uint32_t appId, RevertFields fields) {
   else
     all.apps[appId] = ov;
   commit(ctx, changed ? &edited : nullptr, {appId}, &all, Order::AppinfoFirst);
+  return 0;
+}
+
+int cmdBackups(const fs::path& appinfoPath) {
+  const BackupPolicy policy = backupPolicy(appinfoPath);
+  const auto backups = listBackups(policy.dir, appinfoPath.filename().string());
+  if (backups.empty()) {
+    std::cout << "no backups of " << appinfoPath.string() << " yet (they go to " << policy.dir.string() << ")\n";
+  } else {
+    std::cout << "backups of " << appinfoPath.string() << ", newest first (the newest " << policy.keep
+              << " are kept):\n";
+    for (const auto& b : backups) {
+      std::error_code ec;
+      const auto size = fs::file_size(b, ec);
+      std::cout << "  " << b.string() << (ec ? "" : "  (" + std::to_string((size + 512) / 1024) + " KB)") << "\n";
+    }
+    std::cout << "\nto restore one (quit Steam first):\n  cp \"" << backups.front().string() << "\" \""
+              << appinfoPath.string() << "\"\n";
+  }
+
+  // Backups made next to Steam's file by earlier versions.
+  if (isSteamsOwnFile(appinfoPath)) {
+    const auto old = listBackups(appinfoPath.parent_path(), appinfoPath.filename().string());
+    if (!old.empty())
+      std::cout << "\n" << old.size() << " older backup(s) next to appinfo.vdf, from earlier versions; delete with:\n"
+                << "  rm \"" << appinfoPath.parent_path().string() << "\"/" << appinfoPath.filename().string()
+                << ".bak-*\n";
+  }
   return 0;
 }
 

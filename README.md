@@ -47,9 +47,10 @@ Every write command takes `--dry-run`. Edits are saved in
 `~/Library/Application Support/steam-shelfmark/overrides.json` (`--overrides` to
 use another file); `-f` picks another appinfo.vdf.
 
-Before each write appinfo.vdf is backed up next to itself
-(`appinfo.vdf.bak-YYYYmmdd-HHMMSS`), the new file is written to a temp file,
-read back and checked, then renamed into place.
+Before each write appinfo.vdf is backed up to
+`~/Library/Application Support/steam-shelfmark/backups/` (the newest 10 are
+kept; `steam-shelfmark backups` lists them and shows how to restore one), then
+the new file is written to a temp file, read back and checked, and renamed into place.
 
 Inspecting: `info`, `dump <appid>`, `header <appid>`, `verify`, `roundtrip`.
 

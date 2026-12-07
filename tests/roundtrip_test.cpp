@@ -200,6 +200,55 @@ void testSafeReplace() {
   fs::remove_all(dir);
 }
 
+void testBackupPolicy() {
+  namespace fs = std::filesystem;
+  const fs::path dir = makeTempDir();
+  const fs::path target = dir / "appinfo.vdf";
+  const fs::path backups = dir / "backups";  // doesn't exist yet: created on first backup
+  writeFile(target, makeFile(29));
+
+  // Files that look similar must survive pruning.
+  fs::create_directories(backups);
+  const fs::path strangers[] = {backups / "appinfo.vdf.bak-notadate", backups / "other.vdf.bak-20260101-000000",
+                                backups / "appinfo.vdf.bak-20260101-000000-x"};
+  for (const auto& p : strangers) writeFile(p, std::vector<std::uint8_t>{1});
+  // An old backup that should be pruned.
+  writeFile(backups / "appinfo.vdf.bak-20000101-000000", std::vector<std::uint8_t>{2});
+
+  std::vector<fs::path> made;
+  for (int i = 0; i < 4; ++i) {
+    auto f = AppInfoFile::parse(readFile(target));
+    f.setName(70, "HL " + std::to_string(i));
+    made.push_back(shelfmark::safeReplace(target, f.serialize(), {}, {.dir = backups, .keep = 2}));
+    CHECK(made.back().parent_path() == backups);
+  }
+  // Newest two kept (the last two made), everything else of ours deleted.
+  const auto left = shelfmark::listBackups(backups, "appinfo.vdf");
+  CHECK(left.size() == 2);
+  CHECK(left.size() == 2 && left[0] == made[3] && left[1] == made[2]);
+  for (const auto& p : strangers) CHECK(fs::exists(p));
+  CHECK(!fs::exists(backups / "appinfo.vdf.bak-20000101-000000"));
+  // The newest backup holds the file as it was before the last write.
+  CHECK(*AppInfoFile::parse(readFile(made[3])).find(70)->name() == "HL 2");
+
+  // Ordering: same second, numeric suffixes (-10 after -2), newest first.
+  const fs::path order = dir / "order";
+  fs::create_directories(order);
+  for (const char* n : {"x.bak-20260101-000000", "x.bak-20260101-000000-2", "x.bak-20260101-000000-10",
+                        "x.bak-20251231-235959"})
+    writeFile(order / n, std::vector<std::uint8_t>{0});
+  const auto sorted = shelfmark::listBackups(order, "x");
+  CHECK(sorted.size() == 4);
+  if (sorted.size() == 4) {
+    CHECK(sorted[0].filename() == "x.bak-20260101-000000-10");
+    CHECK(sorted[1].filename() == "x.bak-20260101-000000-2");
+    CHECK(sorted[2].filename() == "x.bak-20260101-000000");
+    CHECK(sorted[3].filename() == "x.bak-20251231-235959");
+  }
+  CHECK(shelfmark::listBackups(dir / "missing", "x").empty());
+  fs::remove_all(dir);
+}
+
 void testAtomicWrite() {
   namespace fs = std::filesystem;
   const fs::path dir = makeTempDir();
@@ -263,6 +312,7 @@ int main() {
   testCheckOnlyAppChangedTable();
   testSafeReplace();
   testAtomicWrite();
+  testBackupPolicy();
   testRejectsGarbage();
 
   return testResult();

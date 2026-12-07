@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <functional>
 #include <span>
+#include <string_view>
 #include <vector>
 
 namespace shelfmark {
@@ -32,12 +33,26 @@ struct ReplaceHooks {
 void atomicWrite(const std::filesystem::path& target, std::span<const std::uint8_t> bytes,
                  const ReplaceHooks& hooks = {});
 
+struct BackupPolicy {
+  std::filesystem::path dir;  // empty: next to the target
+  std::size_t keep = 0;       // newest backups to keep after a successful write; 0: all
+};
+
 // atomicWrite, after first copying the existing `target` to
-// "<name>.bak-YYYYmmdd-HHMMSS[-N]" next to it (never overwritten).
-// `target` must exist. Returns the backup's path.
+// "<dir>/<name>.bak-YYYYmmdd-HHMMSS[-N]" (never overwritten; dir is created).
+// After the write succeeds, older backups of the same file in that directory
+// beyond `policy.keep` are deleted; only names in exactly that pattern are
+// touched. `target` must exist. Returns the new backup's path.
 std::filesystem::path safeReplace(const std::filesystem::path& target,
                                   std::span<const std::uint8_t> bytes,
-                                  const ReplaceHooks& hooks);
+                                  const ReplaceHooks& hooks, const BackupPolicy& policy = {});
+
+// Backups of a file named `fileName` in `dir` (as safeReplace names them),
+// newest first. Empty if the directory doesn't exist.
+std::vector<std::filesystem::path> listBackups(const std::filesystem::path& dir, std::string_view fileName);
+
+// ~/Library/Application Support/steam-shelfmark/backups on macOS.
+std::filesystem::path defaultBackupDir();
 
 // Where the saved edits live:
 // ~/Library/Application Support/steam-shelfmark/overrides.json on macOS

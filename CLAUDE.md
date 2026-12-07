@@ -26,6 +26,7 @@ CI: `.github/workflows/ci.yml` (macOS; Release and Debug+sanitizers) on every pu
 ## Rules
 - Tests never touch `~/Library/Application Support/Steam`. Manual checks on real data use a copy in a scratch dir.
 - Never write Steam's file while Steam is running (process `steam_osx`). Back up with a timestamp, write a temp file in the same dir, re-parse it, then rename.
+- Backups: Steam's own appinfo.vdf -> `~/Library/Application Support/steam-shelfmark/backups/`; a `-f` file -> next to itself (never mixed). Newest 10 kept, pruned only after a successful write.
 - Dependencies: only nlohmann/json, and only in `shelfmark_overrides`. The `appinfo` core stays dependency-free. One commit per reviewable step; each step builds and passes ctest.
 - Write order: set/apply save overrides.json first, then appinfo.vdf; remove writes appinfo.vdf first. A failure in between then leaves the saved edits describing at least what's in appinfo.vdf.
 - CLI exit status: 0 ok, 1 error, 2 wrong usage (`UsageError`). New commands go into `kCommands`; `cli_test.sh` checks each has a help page.
