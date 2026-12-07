@@ -110,6 +110,27 @@ rm -f "$OV"
 run set-name 70 -- "-Half-Life-" >/dev/null
 check "-- allows a name starting with -" test "$(run name 70)" = "-Half-Life-"
 
+# Errors reading appinfo.vdf, and app ids: clear messages, exit 1 (usage: 2).
+err() {  # err <expected status> <expected message> <args...>
+  want=$1 msg=$2; shift 2
+  out=$("$BIN" --overrides "$OV" "$@" 2>&1) && return 1
+  [ "$(code "$BIN" --overrides "$OV" "$@")" -eq "$want" ] && has "$out" "$msg"
+}
+check "default file missing" err 1 "Is Steam installed" info
+check "given file missing" err 1 "no such file: $T/nope.vdf" info -f "$T/nope.vdf"
+printf 'hello' > "$T/junk.vdf"
+check "not an appinfo.vdf" err 1 "not a Steam appinfo.vdf this tool can read: unknown appinfo.vdf format 0x6c6c6568" info -f "$T/junk.vdf"
+head -c 40 "$VDF" > "$T/cut.vdf"
+check "truncated file" err 1 "not a Steam appinfo.vdf this tool can read" info -f "$T/cut.vdf"
+if [ "$(id -u)" -ne 0 ]; then
+  chmod 000 "$T/junk.vdf"
+  check "unreadable file" err 1 "Permission denied" info -f "$T/junk.vdf"
+  chmod 600 "$T/junk.vdf"
+fi
+check "app id with junk" err 2 "'70abc' is not an app id" name 70abc -f "$VDF"
+check "app id hint points at command help" err 2 "see: steam-shelfmark help set-name" set-name 0 x -f "$VDF"
+check "unknown app says how to find ids" err 1 "find app ids with: steam-shelfmark list" name 4242 -f "$VDF"
+
 # Every command in the help also has its own help page.
 for cmd in $("$BIN" --help | sed -n 's/^  \([a-z][a-z-]*\) .*/\1/p'); do
   check "help $cmd" test "$(code "$BIN" help "$cmd")" -eq 0

@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "edit.hpp"
 
+#include <unistd.h>
+
+#include <cerrno>
+#include <charconv>
+#include <cstring>
 #include <iomanip>
 #include <iostream>
 #include <optional>
@@ -29,11 +34,6 @@ void requireSteamStopped(const fs::path& appinfoPath) {
         "Steam rewrites appinfo.vdf when it quits, so edits made now would be lost.");
 }
 
-const AppEntry& requireApp(const AppInfoFile& f, std::uint32_t id) {
-  const AppEntry* e = f.find(id);
-  if (!e) throw std::runtime_error("app " + std::to_string(id) + " not in appinfo.vdf");
-  return *e;
-}
 
 std::optional<std::string> commonString(const AppInfoFile& f, std::uint32_t id, std::string_view key) {
   const AppEntry* e = f.find(id);
@@ -145,6 +145,38 @@ const char* statusWord(ApplyStatus s) {
 
 }  // namespace
 
+std::uint32_t parseAppId(std::string_view s) {
+  std::uint32_t id = 0;
+  const auto [p, ec] = std::from_chars(s.data(), s.data() + s.size(), id);
+  if (s.empty() || ec != std::errc() || p != s.data() + s.size() || id == 0)
+    throw std::invalid_argument("'" + std::string(s) +
+                                "' is not an app id (a number like 1086940; find it with: steam-shelfmark list <name>)");
+  return id;
+}
+
+const AppEntry& requireApp(const AppInfoFile& f, std::uint32_t id) {
+  const AppEntry* e = f.find(id);
+  if (!e)
+    throw std::runtime_error("app " + std::to_string(id) +
+                             " is not in appinfo.vdf; find app ids with: steam-shelfmark list <name>");
+  return *e;
+}
+
+std::vector<std::uint8_t> readAppinfo(const fs::path& path, bool isDefault) {
+  std::error_code ec;
+  if (!fs::exists(path, ec)) {
+    if (isDefault)
+      throw std::runtime_error("Steam's appinfo.vdf not found at " + path.string() +
+                               "\nIs Steam installed, and has it been started at least once? "
+                               "Use -f <path> to choose another file.");
+    throw std::runtime_error("no such file: " + path.string());
+  }
+  if (fs::is_directory(path, ec)) throw std::runtime_error(path.string() + " is a directory, not appinfo.vdf");
+  if (::access(path.c_str(), R_OK) != 0)
+    throw std::runtime_error("cannot read " + path.string() + ": " + std::strerror(errno));
+  return readFile(path);
+}
+
 int cmdSet(const Context& ctx, std::uint32_t appId, Field field, const std::string& value) {
   requireApp(ctx.file, appId);
   Overrides all = Overrides::load(ctx.overridesPath);
@@ -244,7 +276,7 @@ int cmdListOverrides(const Context& ctx) {
   }
 
   if (isSteamsOwnFile(ctx.appinfoPath) && isSteamRunning())
-    std::cout << "note: Steam is running; appinfo.vdf on disk shows the state from Steam's last quit\n";
+    std::cerr << "note: Steam is running; appinfo.vdf on disk shows the state from Steam's last quit\n";
   return 0;
 }
 

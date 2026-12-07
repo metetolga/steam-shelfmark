@@ -40,21 +40,7 @@ std::string lower(std::string s) {
   return s;
 }
 
-std::uint32_t parseAppId(const std::string& s) {
-  try {
-    const unsigned long v = std::stoul(s);
-    if (v == 0 || v > 0xFFFFFFFFul) throw std::out_of_range("app id");
-    return static_cast<std::uint32_t>(v);
-  } catch (const std::exception&) {
-    throw std::runtime_error("not a valid app id: " + s);
-  }
-}
-
-const AppEntry& requireApp(const AppInfoFile& f, std::uint32_t id) {
-  const AppEntry* e = f.find(id);
-  if (!e) throw std::runtime_error("app " + std::to_string(id) + " not in appinfo.vdf");
-  return *e;
-}
+using cli::requireApp;
 
 int cmdInfo(const AppInfoFile& f, const fs::path& path) {
   std::cout << "file:         " << path.string() << "\n"
@@ -148,10 +134,12 @@ struct Args {
   bool dryRun = false, name = false, sortas = false;
   std::optional<fs::path> out;
   fs::path appinfoPath = defaultAppInfoPath();
+  bool appinfoGiven = false;  // -f was used
   std::optional<fs::path> overridesPath;
 };
 
 struct Invocation {
+  std::string_view command;
   const Args& args;
   const std::vector<std::uint8_t>& bytes;
   const AppInfoFile& file;
@@ -172,7 +160,14 @@ struct Command {
   int (*run)(const Invocation&);
 };
 
-std::uint32_t appIdArg(const Invocation& in) { return parseAppId(in.args.pos.at(0)); }
+// A bad app id is wrong usage (exit 2), not a runtime error.
+std::uint32_t appIdArg(const Invocation& in) {
+  try {
+    return cli::parseAppId(in.args.pos.at(0));
+  } catch (const std::invalid_argument& e) {
+    throw UsageError(e.what(), std::string(in.command));
+  }
+}
 
 const Command kCommands[] = {
     {"set-name", "<appid> <name>", 2, 2, kDryRun, Section::Rename,
@@ -357,7 +352,7 @@ int run(std::span<char*> argv) {
       if (!command) command = a;
       else args.pos.push_back(a);
     } else if (a == "--") endOfOptions = true;
-    else if (a == "-f" || a == "--file") args.appinfoPath = value("a path to appinfo.vdf");
+    else if (a == "-f" || a == "--file") args.appinfoPath = value("a path to appinfo.vdf"), args.appinfoGiven = true;
     else if (a == "--overrides") args.overridesPath = value("a path to the saved-edits file");
     else if (a == "--out") args.out = value("a path");
     else if (a == "--dry-run") args.dryRun = true;
@@ -408,13 +403,19 @@ int run(std::span<char*> argv) {
     throw UsageError(std::string(e.what()) + "\nusage: " + synopsis(*c), std::string(c->name));
   }
 
-  const auto bytes = readFile(args.appinfoPath);
-  const auto file = AppInfoFile::parse(bytes);
+  const auto bytes = cli::readAppinfo(args.appinfoPath, !args.appinfoGiven);
+  const auto file = [&] {
+    try {
+      return AppInfoFile::parse(bytes);
+    } catch (const std::exception& e) {
+      throw std::runtime_error(args.appinfoPath.string() + " is not a Steam appinfo.vdf this tool can read: " + e.what());
+    }
+  }();
   const cli::Context ctx{.appinfoPath = args.appinfoPath,
                          .overridesPath = args.overridesPath ? *args.overridesPath : shelfmark::defaultOverridesPath(),
                          .file = file,
                          .dryRun = args.dryRun};
-  return c->run({.args = args, .bytes = bytes, .file = file, .ctx = ctx});
+  return c->run({.command = c->name, .args = args, .bytes = bytes, .file = file, .ctx = ctx});
 }
 
 }  // namespace

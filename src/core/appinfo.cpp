@@ -2,6 +2,7 @@
 #include "appinfo/appinfo.hpp"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
@@ -44,7 +45,11 @@ AppInfoFile AppInfoFile::parse(std::span<const std::uint8_t> bytes) {
     case kMagicV27: f.version = 27; break;
     case kMagicV28: f.version = 28; break;
     case kMagicV29: f.version = 29; break;
-    default: r.fail("unknown appinfo.vdf magic " + std::to_string(magic));
+    default: {
+      char hex[11];
+      std::snprintf(hex, sizeof hex, "0x%08x", magic);
+      r.fail(std::string("unknown appinfo.vdf format ") + hex + " (supported: v27, v28, v29)");
+    }
   }
   f.universe = r.read<std::uint32_t>();
 
