@@ -50,8 +50,14 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
 endif()
 
 # --- CLI ---------------------------------------------------------------------
-add_executable(steam-shelfmark src/cli/main.cpp)
-target_link_libraries(steam-shelfmark PRIVATE shelfmark_io)
+add_executable(steam-shelfmark
+  src/cli/main.cpp
+  src/cli/edit.cpp
+)
+target_link_libraries(steam-shelfmark PRIVATE shelfmark_io shelfmark_overrides)
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+  target_compile_options(steam-shelfmark PRIVATE -Wall -Wextra -Wpedantic)
+endif()
 
 # --- Tests -------------------------------------------------------------------
 enable_testing()
@@ -68,3 +74,10 @@ add_executable(apply_tests tests/apply_test.cpp)
 target_link_libraries(apply_tests PRIVATE shelfmark_overrides)
 target_include_directories(apply_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/core)
 add_test(NAME apply_tests COMMAND apply_tests)
+
+# End to end: the real binary on generated files, with HOME in a temp dir.
+add_executable(make_fixture tests/make_fixture.cpp)
+target_link_libraries(make_fixture PRIVATE appinfo)
+target_include_directories(make_fixture PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/core)
+add_test(NAME cli_tests
+  COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_test.sh $<TARGET_FILE:steam-shelfmark> $<TARGET_FILE:make_fixture>)

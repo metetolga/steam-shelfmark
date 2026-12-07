@@ -1,16 +1,15 @@
-// steam-shelfmark — inspect Steam's appinfo.vdf and rename apps in it.
-// Only set-name and set-sortas write, always through applyEdit/shelfmark::safeReplace.
+// steam-shelfmark — rename games in Steam's appinfo.vdf and keep them renamed.
+// Commands that write live in edit.cpp and go through safeReplace/atomicWrite.
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
-#include <functional>
-#include <iomanip>
 #include <iostream>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "appinfo/appinfo.hpp"
+#include "edit.hpp"
 #include "shelfmark/io.hpp"
 
 namespace fs = std::filesystem;
@@ -20,26 +19,39 @@ namespace {
 
 void usage() {
   std::cerr <<
-      R"(usage: steam-shelfmark <command> [args] [-f path/to/appinfo.vdf]
+      R"(usage: steam-shelfmark <command> [args] [options]
 
-commands:
+Renaming (refused while Steam is running; appinfo.vdf is backed up before each write):
+  set-name <appid> <name>      save and apply a new display name
+  set-sortas <appid> <text>    save and apply the text the library sorts by
+  apply                        re-apply every saved edit (after Steam overwrote them)
+  list-overrides               saved edits and whether appinfo.vdf has them now
+  remove <appid> [--name|--sortas]
+                               restore the original and forget the saved edit
+                               (both fields unless one is given)
+
+Inspecting:
   info                 format version, app count, string table size
   list [filter]        app IDs and names (case-insensitive filter)
   name <appid>         print one app's name
   dump <appid>         print one app's metadata as text VDF
+  header <appid>       an entry's header fields and stored vs recomputed hashes
   verify               recompute each entry's text and binary hash, compare to stored
-  hashtext <appid>     print the exact text whose SHA-1 is the entry's text hash
-  header <appid>       print an entry's header fields and stored vs recomputed hashes
+  hashtext <appid>     the exact text whose SHA-1 is the entry's text hash
   roundtrip [--out F]  parse + re-encode, confirm output is byte-identical
-  set-name <appid> <name> [--dry-run]
-                       rename an app; recomputes both hashes, backs up the file,
-                       refuses while Steam is running
-  set-sortas <appid> <sort name> [--dry-run]
-  set-sortas <appid> --remove [--dry-run]
-                       set or remove the name the library sorts by (same safety)
 
-default file: )" << defaultAppInfoPath().string()
-            << "\n";
+Options:
+  --dry-run            show what would change, write nothing
+  -f, --file <path>    appinfo.vdf to use (default below)
+  --overrides <path>   saved edits file (default below)
+
+appinfo.vdf: )" << defaultAppInfoPath().string() << R"(
+saved edits: )";
+  try {
+    std::cerr << shelfmark::defaultOverridesPath().string() << "\n";
+  } catch (const std::exception&) {
+    std::cerr << "(HOME not set; use --overrides)\n";
+  }
 }
 
 std::string lower(std::string s) {
@@ -110,76 +122,6 @@ int cmdVerify(const AppInfoFile& f) {
   return badBinary.empty() ? 0 : 1;
 }
 
-bool isSteamsOwnFile(const fs::path& p) {
-  const fs::path steam = defaultAppInfoPath();
-  return fs::exists(steam) && fs::exists(p) && fs::equivalent(p, steam);
-}
-
-void requireSteamStopped(const fs::path& target) {
-  if (isSteamsOwnFile(target) && shelfmark::isSteamRunning())
-    throw std::runtime_error(
-        "Steam is running. Quit Steam completely (Steam > Quit Steam) and try again: "
-        "Steam rewrites appinfo.vdf when it quits, so edits made now would be lost.");
-}
-
-std::string quoted(const std::string* s) { return s ? "\"" + *s + "\"" : "<none>"; }
-
-const std::string* commonString(const AppEntry& e, std::string_view key) {
-  const KvNode* n = e.data.findPath({"appinfo", "common", key});
-  return (n && n->type == KvType::String) ? &n->value : nullptr;
-}
-
-// Shared path for every write: apply `edit` to a copy, check it, show the
-// change, and (unless dry run) write it through safeReplace.
-int applyEdit(const fs::path& path, std::size_t originalSize, const AppInfoFile& original,
-              std::uint32_t appId, std::string_view field, bool dryRun,
-              const std::function<void(AppInfoFile&)>& edit) {
-  const AppEntry& before = requireApp(original, appId);
-  AppInfoFile edited = original;
-  edit(edited);
-  const AppEntry& after = *edited.find(appId);
-
-  const auto oldValue = commonString(before, field);
-  const auto newValue = commonString(after, field);
-  if (before.rawBlob == after.rawBlob) {
-    std::cout << appId << ": " << field << " is already " << quoted(oldValue) << "; nothing to do\n";
-    return 0;
-  }
-
-  const auto bytes = edited.serialize();
-  checkEncoding(edited, bytes);
-  checkOnlyAppChanged(original, edited, appId);
-
-  std::cout << "app:          " << appId << " (" << quoted(before.name()) << ")\n"
-            << std::left << std::setw(14) << (std::string(field) + ":") << quoted(oldValue) << " -> "
-            << quoted(newValue) << "\n"
-            << "text hash:    " << toHex(before.textHash) << " -> " << toHex(after.textHash) << "\n";
-  if (edited.hasBinaryHash())
-    std::cout << "binary hash:  " << toHex(before.binaryHash) << " -> " << toHex(after.binaryHash) << "\n";
-  if (edited.stringTable.size() != original.stringTable.size()) {
-    std::cout << "string table: " << original.stringTable.size() << " -> " << edited.stringTable.size()
-              << " keys (appended:";
-    for (std::size_t i = original.stringTable.size(); i < edited.stringTable.size(); ++i)
-      std::cout << " \"" << edited.stringTable[i] << "\"";
-    std::cout << ")\n";
-  }
-  std::cout << "file size:    " << originalSize << " -> " << bytes.size() << " bytes\n";
-
-  if (dryRun) {
-    std::cout << "dry run: nothing written\n";
-    return 0;
-  }
-
-  requireSteamStopped(path);
-  const fs::path backup = shelfmark::safeReplace(
-      path, bytes,
-      {.validate = [&](std::span<const std::uint8_t> written) { checkEncoding(edited, written); },
-       .beforeCommit = [&] { requireSteamStopped(path); }});
-  std::cout << "backup:       " << backup.string() << "\n"
-            << "wrote " << path.string() << "\n";
-  return 0;
-}
-
 int cmdHeader(const AppInfoFile& f, const AppEntry& e) {
   const std::string text = textVdfForHash(e.data);
   const auto textNow = sha1(asBytes(text));
@@ -226,46 +168,54 @@ int main(int argc, char** argv) {
   }
 
   fs::path path = defaultAppInfoPath();
+  std::optional<fs::path> overridesPath;
   std::optional<fs::path> outPath;
   bool dryRun = false;
-  bool remove = false;
+  shelfmark::RevertFields fields{.name = false, .sortas = false};
   std::vector<std::string> pos;
   for (std::size_t i = 0; i < args.size(); ++i) {
-    if ((args[i] == "-f" || args[i] == "--file") && i + 1 < args.size())
+    const std::string& a = args[i];
+    const bool hasValue = i + 1 < args.size();
+    if ((a == "-f" || a == "--file") && hasValue)
       path = args[++i];
-    else if (args[i] == "--out" && i + 1 < args.size())
+    else if (a == "--overrides" && hasValue)
+      overridesPath = args[++i];
+    else if (a == "--out" && hasValue)
       outPath = args[++i];
-    else if (args[i] == "--dry-run")
+    else if (a == "--dry-run")
       dryRun = true;
-    else if (args[i] == "--remove")
-      remove = true;
-    else
-      pos.push_back(args[i]);
+    else if (a == "--name")
+      fields.name = true;
+    else if (a == "--sortas")
+      fields.sortas = true;
+    else if (a.starts_with("-") && a.size() > 1 && pos.size() < 2) {
+      std::cerr << "error: unknown option " << a << "\n";
+      return 2;
+    } else
+      pos.push_back(a);
   }
+  if (!fields.name && !fields.sortas) fields = {.name = true, .sortas = true};
 
   try {
     const std::string cmd = pos.at(0);
     const auto bytes = readFile(path);
     const auto file = AppInfoFile::parse(bytes);
+    const cli::Context ctx{.appinfoPath = path,
+                           .overridesPath = overridesPath ? *overridesPath : shelfmark::defaultOverridesPath(),
+                           .file = file,
+                           .dryRun = dryRun};
 
     if (cmd == "info") return cmdInfo(file, path);
     if (cmd == "list") return cmdList(file, pos.size() > 1 ? std::optional(pos[1]) : std::nullopt);
     if (cmd == "verify") return cmdVerify(file);
     if (cmd == "roundtrip") return cmdRoundtrip(bytes, file, outPath);
-    if (cmd == "set-name" && pos.size() == 3 && !remove) {
-      const auto id = parseAppId(pos[1]);
-      return applyEdit(path, bytes.size(), file, id, "name", dryRun,
-                       [&](AppInfoFile& f) { f.setName(id, pos[2]); });
-    }
-    if (cmd == "set-sortas" && (remove ? pos.size() == 2 : pos.size() == 3)) {
-      const auto id = parseAppId(pos[1]);
-      return applyEdit(path, bytes.size(), file, id, "sortas", dryRun, [&](AppInfoFile& f) {
-        if (remove)
-          f.removeSortAs(id);
-        else
-          f.setSortAs(id, pos[2]);
-      });
-    }
+    if (cmd == "set-name" && pos.size() == 3)
+      return cli::cmdSet(ctx, parseAppId(pos[1]), cli::Field::Name, pos[2]);
+    if (cmd == "set-sortas" && pos.size() == 3)
+      return cli::cmdSet(ctx, parseAppId(pos[1]), cli::Field::SortAs, pos[2]);
+    if (cmd == "apply" && pos.size() == 1) return cli::cmdApply(ctx);
+    if (cmd == "list-overrides" && pos.size() == 1) return cli::cmdListOverrides(ctx);
+    if (cmd == "remove" && pos.size() == 2) return cli::cmdRemove(ctx, parseAppId(pos[1]), fields);
     if (cmd == "header" && pos.size() > 1) return cmdHeader(file, requireApp(file, parseAppId(pos[1])));
     if (cmd == "hashtext" && pos.size() > 1) {
       std::cout << textVdfForHash(requireApp(file, parseAppId(pos[1])).data);
