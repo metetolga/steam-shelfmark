@@ -9,7 +9,7 @@ What this answers:
 Run every command from the repo root, after `cmake --build build`.
 
 ```sh
-B=./build/retitle
+B=./build/steam-shelfmark
 F="$HOME/Library/Application Support/Steam/appcache/appinfo.vdf"
 ```
 

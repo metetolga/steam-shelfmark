@@ -1,5 +1,5 @@
-// retitle — inspect Steam's appinfo.vdf and rename apps in it.
-// Only set-name and set-sortas write, always through applyEdit/retitle::safeReplace.
+// steam-shelfmark — inspect Steam's appinfo.vdf and rename apps in it.
+// Only set-name and set-sortas write, always through applyEdit/shelfmark::safeReplace.
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
@@ -11,7 +11,7 @@
 #include <vector>
 
 #include "appinfo/appinfo.hpp"
-#include "retitle/io.hpp"
+#include "shelfmark/io.hpp"
 
 namespace fs = std::filesystem;
 using namespace appinfo;
@@ -20,7 +20,7 @@ namespace {
 
 void usage() {
   std::cerr <<
-      R"(usage: retitle <command> [args] [-f path/to/appinfo.vdf]
+      R"(usage: steam-shelfmark <command> [args] [-f path/to/appinfo.vdf]
 
 commands:
   info                 format version, app count, string table size
@@ -116,7 +116,7 @@ bool isSteamsOwnFile(const fs::path& p) {
 }
 
 void requireSteamStopped(const fs::path& target) {
-  if (isSteamsOwnFile(target) && retitle::isSteamRunning())
+  if (isSteamsOwnFile(target) && shelfmark::isSteamRunning())
     throw std::runtime_error(
         "Steam is running. Quit Steam completely (Steam > Quit Steam) and try again: "
         "Steam rewrites appinfo.vdf when it quits, so edits made now would be lost.");
@@ -171,7 +171,7 @@ int applyEdit(const fs::path& path, std::size_t originalSize, const AppInfoFile&
   }
 
   requireSteamStopped(path);
-  const fs::path backup = retitle::safeReplace(
+  const fs::path backup = shelfmark::safeReplace(
       path, bytes,
       {.validate = [&](std::span<const std::uint8_t> written) { checkEncoding(edited, written); },
        .beforeCommit = [&] { requireSteamStopped(path); }});

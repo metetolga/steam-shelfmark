@@ -11,7 +11,7 @@
 
 #include "appinfo/appinfo.hpp"
 #include "bytes.hpp"
-#include "retitle/io.hpp"
+#include "shelfmark/io.hpp"
 
 using namespace appinfo;
 using detail::ByteWriter;
@@ -253,19 +253,19 @@ void testSafeReplace() {
 
   // Failed validation: original untouched, backup made, no temp file left.
   CHECK(throws([&] {
-    retitle::safeReplace(target, after, {.validate = [](auto) { throw std::runtime_error("invalid"); }});
+    shelfmark::safeReplace(target, after, {.validate = [](auto) { throw std::runtime_error("invalid"); }});
   }, "invalid"));
   CHECK(readFile(target) == before);
 
   // Failed beforeCommit (e.g. Steam started): same.
   CHECK(throws([&] {
-    retitle::safeReplace(target, after, {.beforeCommit = [] { throw std::runtime_error("steam"); }});
+    shelfmark::safeReplace(target, after, {.beforeCommit = [] { throw std::runtime_error("steam"); }});
   }, "steam"));
   CHECK(readFile(target) == before);
 
   // Success: target replaced, permissions kept, backup holds the old bytes.
   std::vector<std::uint8_t> validated;
-  const auto backup = retitle::safeReplace(
+  const auto backup = shelfmark::safeReplace(
       target, after, {.validate = [&](std::span<const std::uint8_t> b) { validated.assign(b.begin(), b.end()); }});
   CHECK(validated == after);
   CHECK(readFile(target) == after);

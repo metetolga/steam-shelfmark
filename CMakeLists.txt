@@ -24,22 +24,22 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
 endif()
 
 # --- I/O layer: Steam process check, backup + atomic replace (POSIX/macOS) ---
-add_library(retitle_io
+add_library(shelfmark_io
   src/io/safe_replace.cpp
   src/io/steam_process.cpp
 )
-target_link_libraries(retitle_io PUBLIC appinfo)
+target_link_libraries(shelfmark_io PUBLIC appinfo)
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
-  target_compile_options(retitle_io PRIVATE -Wall -Wextra -Wpedantic)
+  target_compile_options(shelfmark_io PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
 # --- CLI ---------------------------------------------------------------------
-add_executable(retitle src/cli/main.cpp)
-target_link_libraries(retitle PRIVATE retitle_io)
+add_executable(steam-shelfmark src/cli/main.cpp)
+target_link_libraries(steam-shelfmark PRIVATE shelfmark_io)
 
 # --- Tests -------------------------------------------------------------------
 enable_testing()
 add_executable(appinfo_tests tests/roundtrip_test.cpp)
-target_link_libraries(appinfo_tests PRIVATE retitle_io)
+target_link_libraries(appinfo_tests PRIVATE shelfmark_io)
 target_include_directories(appinfo_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/core)
 add_test(NAME appinfo_tests COMMAND appinfo_tests)

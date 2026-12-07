@@ -8,11 +8,11 @@
 #include <string>
 
 #include "appinfo/appinfo.hpp"
-#include "retitle/io.hpp"
+#include "shelfmark/io.hpp"
 
 namespace fs = std::filesystem;
 
-namespace retitle {
+namespace shelfmark {
 namespace {
 
 [[noreturn]] void sysFail(const std::string& what, const fs::path& p) {
@@ -86,4 +86,4 @@ fs::path safeReplace(const fs::path& target, std::span<const std::uint8_t> bytes
   return backup;
 }
 
-}  // namespace retitle
+}  // namespace shelfmark

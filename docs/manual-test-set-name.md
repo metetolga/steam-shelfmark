@@ -10,7 +10,7 @@ from what Steam's server sent.
 Run every command from the repo root, after `cmake --build build`.
 
 ```sh
-B=./build/retitle
+B=./build/steam-shelfmark
 F="$HOME/Library/Application Support/Steam/appcache/appinfo.vdf"
 ```
 
@@ -32,7 +32,7 @@ $B verify                # binary 213/213 (or N/N)
 ## 2. It refuses while Steam is running
 Start Steam and wait for the library to load, then:
 ```sh
-$B set-name 1086940 "Baldur's Gate 3 [retitle test]"   # expect: "error: Steam is running…", exit 1
+$B set-name 1086940 "Baldur's Gate 3 [shelfmark test]"   # expect: "error: Steam is running…", exit 1
 shasum "$F"                                            # unchanged from step 0
 ls "$(dirname "$F")" | grep appinfo.vdf.bak            # no new backup
 ```
@@ -41,9 +41,9 @@ Now quit Steam (Steam → Quit Steam) and confirm `pgrep -x steam_osx` prints no
 
 ## 3. Dry run, then rename
 ```sh
-$B set-name 1086940 "Baldur's Gate 3 [retitle test]" --dry-run   # prints old/new name and hashes, writes nothing
-$B set-name 1086940 "Baldur's Gate 3 [retitle test]"             # prints the backup path
-$B name 1086940          # Baldur's Gate 3 [retitle test]
+$B set-name 1086940 "Baldur's Gate 3 [shelfmark test]" --dry-run   # prints old/new name and hashes, writes nothing
+$B set-name 1086940 "Baldur's Gate 3 [shelfmark test]"             # prints the backup path
+$B name 1086940          # Baldur's Gate 3 [shelfmark test]
 $B header 1086940        # text hash "(= recomputed)", binary hash "(= SHA-1 of blob)"
 $B verify                # binary still N/N
 ```
@@ -52,7 +52,7 @@ $B verify                # binary still N/N
 Start Steam. Check and write down:
 - [ ] library sidebar: does BG3 show the new name?
 - [ ] BG3's game page header
-- [ ] library search for `retitle`
+- [ ] library search for `shelfmark`
 - [ ] where the list sorts it (it has no `sortas`, so it should sort by the new name)
 
 ## 5. Does the edit survive Steam's own rewrite?

@@ -2,14 +2,14 @@
 #include <string_view>
 #include <vector>
 
-#include "retitle/io.hpp"
+#include "shelfmark/io.hpp"
 
 #if defined(__APPLE__)
 #include <libproc.h>
 #include <sys/param.h>
 #endif
 
-namespace retitle {
+namespace shelfmark {
 
 bool isSteamRunning() {
 #if defined(__APPLE__)
@@ -32,4 +32,4 @@ bool isSteamRunning() {
 #endif
 }
 
-}  // namespace retitle
+}  // namespace shelfmark

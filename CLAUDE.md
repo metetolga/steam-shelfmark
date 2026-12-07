@@ -1,4 +1,4 @@
-# retitle
+# steam-shelfmark
 
 Rename games (`common/name`, `common/sortas`) in Steam's local `appinfo.vdf` on macOS.
 GPL-3.0. Scope is names only: no artwork, launch options or other metadata.
@@ -12,8 +12,8 @@ ctest --test-dir build --output-on-failure
 
 ## Layout
 - `include/appinfo/`, `src/core/`: C++20 core library `appinfo` (no platform code except `defaultAppInfoPath`)
-- `include/retitle/io.hpp`, `src/io/`: `retitle_io` library: Steam process check (macOS libproc) and `safeReplace` (backup, temp file, validate, rename)
-- `src/cli/main.cpp`: the `retitle` CLI
+- `include/shelfmark/io.hpp`, `src/io/`: `shelfmark_io` library: Steam process check (macOS libproc) and `safeReplace` (backup, temp file, validate, rename)
+- `src/cli/main.cpp`: the `steam-shelfmark` CLI
 - `docs/manual-test-set-*.md`: manual tests against the real Steam (BG3, 1086940)
 - `tests/`: synthetic files only, built in code
 - `macos/`: SwiftUI app (later)
@@ -23,7 +23,8 @@ ctest --test-dir build --output-on-failure
 - Never write Steam's file while Steam is running (process `steam_osx`). Back up with a timestamp, write a temp file in the same dir, re-parse it, then rename.
 - Zero dependencies. One commit per reviewable step; each step builds and passes ctest.
 - No Claude attribution (Co-Authored-By etc.) in commits or PRs.
-- CMake project name is `steam-shelfmark`; the CLI binary is `retitle`.
+- Everything user-facing is named `steam-shelfmark`: CMake project, CLI binary, app, and the
+  data folder `~/Library/Application Support/steam-shelfmark/`. Internal namespace: `shelfmark`.
 
 ## Confirmed format facts (from the real file)
 Only list facts checked against a real `appinfo.vdf` (checked 2026-12-07, Steam build 1794536281, macOS arm64).

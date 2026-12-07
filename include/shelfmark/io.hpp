@@ -8,7 +8,7 @@
 #include <span>
 #include <vector>
 
-namespace retitle {
+namespace shelfmark {
 
 // True if the Steam client (process `steam_osx` on macOS) is running.
 // Throws on platforms where this can't be checked.
@@ -31,4 +31,4 @@ std::filesystem::path safeReplace(const std::filesystem::path& target,
                                   std::span<const std::uint8_t> bytes,
                                   const ReplaceHooks& hooks);
 
-}  // namespace retitle
+}  // namespace shelfmark
