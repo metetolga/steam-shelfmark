@@ -1,8 +1,10 @@
 // retitle — inspect Steam's appinfo.vdf and rename apps in it.
-// Only set-name writes to the target file, through retitle::safeReplace.
+// Only set-name and set-sortas write, always through applyEdit/retitle::safeReplace.
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
+#include <functional>
+#include <iomanip>
 #include <iostream>
 #include <optional>
 #include <string>
@@ -32,6 +34,9 @@ commands:
   set-name <appid> <name> [--dry-run]
                        rename an app; recomputes both hashes, backs up the file,
                        refuses while Steam is running
+  set-sortas <appid> <sort name> [--dry-run]
+  set-sortas <appid> --remove [--dry-run]
+                       set or remove the name the library sorts by (same safety)
 
 default file: )" << defaultAppInfoPath().string()
             << "\n";
@@ -117,34 +122,48 @@ void requireSteamStopped(const fs::path& target) {
         "Steam rewrites appinfo.vdf when it quits, so edits made now would be lost.");
 }
 
-int cmdSetName(const fs::path& path, std::size_t originalSize, const AppInfoFile& original, std::uint32_t appId,
-               const std::string& name, bool dryRun) {
+std::string quoted(const std::string* s) { return s ? "\"" + *s + "\"" : "<none>"; }
+
+const std::string* commonString(const AppEntry& e, std::string_view key) {
+  const KvNode* n = e.data.findPath({"appinfo", "common", key});
+  return (n && n->type == KvType::String) ? &n->value : nullptr;
+}
+
+// Shared path for every write: apply `edit` to a copy, check it, show the
+// change, and (unless dry run) write it through safeReplace.
+int applyEdit(const fs::path& path, std::size_t originalSize, const AppInfoFile& original,
+              std::uint32_t appId, std::string_view field, bool dryRun,
+              const std::function<void(AppInfoFile&)>& edit) {
   const AppEntry& before = requireApp(original, appId);
-  const std::string oldName = before.name() ? *before.name() : "<no name>";
-  if (oldName == name) {
-    std::cout << appId << " is already named \"" << name << "\"; nothing to do\n";
+  AppInfoFile edited = original;
+  edit(edited);
+  const AppEntry& after = *edited.find(appId);
+
+  const auto oldValue = commonString(before, field);
+  const auto newValue = commonString(after, field);
+  if (before.rawBlob == after.rawBlob) {
+    std::cout << appId << ": " << field << " is already " << quoted(oldValue) << "; nothing to do\n";
     return 0;
   }
 
-  AppInfoFile edited = original;
-  edited.setName(appId, name);
   const auto bytes = edited.serialize();
   checkEncoding(edited, bytes);
+  checkOnlyAppChanged(original, edited, appId);
 
-  // Only the target entry may differ from the original.
-  for (std::size_t i = 0; i < edited.apps.size(); ++i) {
-    const bool changed = edited.apps[i].rawBlob != original.apps[i].rawBlob;
-    if (changed != (edited.apps[i].appId == appId))
-      throw std::logic_error("unexpected change in app " + std::to_string(edited.apps[i].appId));
-  }
-
-  const AppEntry& after = *edited.find(appId);
-  std::cout << "app:         " << appId << "\n"
-            << "name:        \"" << oldName << "\" -> \"" << name << "\"\n"
-            << "text hash:   " << toHex(before.textHash) << " -> " << toHex(after.textHash) << "\n";
+  std::cout << "app:          " << appId << " (" << quoted(before.name()) << ")\n"
+            << std::left << std::setw(14) << (std::string(field) + ":") << quoted(oldValue) << " -> "
+            << quoted(newValue) << "\n"
+            << "text hash:    " << toHex(before.textHash) << " -> " << toHex(after.textHash) << "\n";
   if (edited.hasBinaryHash())
-    std::cout << "binary hash: " << toHex(before.binaryHash) << " -> " << toHex(after.binaryHash) << "\n";
-  std::cout << "file size:   " << originalSize << " -> " << bytes.size() << " bytes\n";
+    std::cout << "binary hash:  " << toHex(before.binaryHash) << " -> " << toHex(after.binaryHash) << "\n";
+  if (edited.stringTable.size() != original.stringTable.size()) {
+    std::cout << "string table: " << original.stringTable.size() << " -> " << edited.stringTable.size()
+              << " keys (appended:";
+    for (std::size_t i = original.stringTable.size(); i < edited.stringTable.size(); ++i)
+      std::cout << " \"" << edited.stringTable[i] << "\"";
+    std::cout << ")\n";
+  }
+  std::cout << "file size:    " << originalSize << " -> " << bytes.size() << " bytes\n";
 
   if (dryRun) {
     std::cout << "dry run: nothing written\n";
@@ -156,7 +175,7 @@ int cmdSetName(const fs::path& path, std::size_t originalSize, const AppInfoFile
       path, bytes,
       {.validate = [&](std::span<const std::uint8_t> written) { checkEncoding(edited, written); },
        .beforeCommit = [&] { requireSteamStopped(path); }});
-  std::cout << "backup:      " << backup.string() << "\n"
+  std::cout << "backup:       " << backup.string() << "\n"
             << "wrote " << path.string() << "\n";
   return 0;
 }
@@ -209,6 +228,7 @@ int main(int argc, char** argv) {
   fs::path path = defaultAppInfoPath();
   std::optional<fs::path> outPath;
   bool dryRun = false;
+  bool remove = false;
   std::vector<std::string> pos;
   for (std::size_t i = 0; i < args.size(); ++i) {
     if ((args[i] == "-f" || args[i] == "--file") && i + 1 < args.size())
@@ -217,6 +237,8 @@ int main(int argc, char** argv) {
       outPath = args[++i];
     else if (args[i] == "--dry-run")
       dryRun = true;
+    else if (args[i] == "--remove")
+      remove = true;
     else
       pos.push_back(args[i]);
   }
@@ -230,8 +252,20 @@ int main(int argc, char** argv) {
     if (cmd == "list") return cmdList(file, pos.size() > 1 ? std::optional(pos[1]) : std::nullopt);
     if (cmd == "verify") return cmdVerify(file);
     if (cmd == "roundtrip") return cmdRoundtrip(bytes, file, outPath);
-    if (cmd == "set-name" && pos.size() == 3)
-      return cmdSetName(path, bytes.size(), file, parseAppId(pos[1]), pos[2], dryRun);
+    if (cmd == "set-name" && pos.size() == 3 && !remove) {
+      const auto id = parseAppId(pos[1]);
+      return applyEdit(path, bytes.size(), file, id, "name", dryRun,
+                       [&](AppInfoFile& f) { f.setName(id, pos[2]); });
+    }
+    if (cmd == "set-sortas" && (remove ? pos.size() == 2 : pos.size() == 3)) {
+      const auto id = parseAppId(pos[1]);
+      return applyEdit(path, bytes.size(), file, id, "sortas", dryRun, [&](AppInfoFile& f) {
+        if (remove)
+          f.removeSortAs(id);
+        else
+          f.setSortAs(id, pos[2]);
+      });
+    }
     if (cmd == "header" && pos.size() > 1) return cmdHeader(file, requireApp(file, parseAppId(pos[1])));
     if (cmd == "hashtext" && pos.size() > 1) {
       std::cout << textVdfForHash(requireApp(file, parseAppId(pos[1])).data);
