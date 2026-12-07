@@ -19,6 +19,7 @@ CI: `.github/workflows/ci.yml` (macOS; Release and Debug+sanitizers) on every pu
 - `include/shelfmark/io.hpp`, `src/io/`: `shelfmark_io` library: Steam process check (macOS libproc) and `safeReplace` (backup, temp file, validate, rename)
 - `include/shelfmark/{overrides,apply}.hpp`, `src/overrides/`: `shelfmark_overrides` library: the saved-edits JSON file (nlohmann/json, linked PRIVATE), and `applyOverrides` / `revertOverride` (pure, no file I/O)
 - `src/cli/main.cpp` (the `kCommands` table drives parsing, argument checks and help; read-only commands), `src/cli/edit.cpp` (set-name, set-sortas, apply, list-overrides, remove): the `steam-shelfmark` CLI
+- `man/steam-shelfmark.1`: the man page (mdoc, hand-written; `mandoc -Tlint` must be clean). `cli_test.sh` checks it documents every command, so a new command needs an `.It Cm` entry.
 - `docs/manual-test-set-*.md`: manual tests against the real Steam (BG3, 1086940)
 - `tests/`: synthetic files only, built in code (`fixtures.hpp`); shared helpers in `check.hpp`; `cli_test.sh` runs the real binary on `make_fixture` output with HOME in a temp dir
 - `macos/`: SwiftUI app (later)

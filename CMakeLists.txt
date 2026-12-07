@@ -5,6 +5,9 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+include(GNUInstallDirs)
+option(BUILD_TESTING "Build the tests" ON)
+
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Debug)
 endif()
@@ -67,7 +70,13 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
   target_compile_options(steam-shelfmark PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
+install(TARGETS steam-shelfmark RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(FILES man/steam-shelfmark.1 DESTINATION ${CMAKE_INSTALL_MANDIR}/man1)
+
 # --- Tests -------------------------------------------------------------------
+if(NOT BUILD_TESTING)
+  return()
+endif()
 enable_testing()
 add_executable(appinfo_tests tests/roundtrip_test.cpp)
 target_link_libraries(appinfo_tests PRIVATE shelfmark_io)
@@ -88,4 +97,5 @@ add_executable(make_fixture tests/make_fixture.cpp)
 target_link_libraries(make_fixture PRIVATE appinfo)
 target_include_directories(make_fixture PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/core)
 add_test(NAME cli_tests
-  COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_test.sh $<TARGET_FILE:steam-shelfmark> $<TARGET_FILE:make_fixture>)
+  COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_test.sh $<TARGET_FILE:steam-shelfmark> $<TARGET_FILE:make_fixture>
+          ${CMAKE_CURRENT_SOURCE_DIR}/man/steam-shelfmark.1)

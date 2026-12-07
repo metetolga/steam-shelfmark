@@ -1,13 +1,14 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
 # End-to-end test of the steam-shelfmark CLI on generated files.
-# usage: cli_test.sh <steam-shelfmark binary> <make_fixture binary>
+# usage: cli_test.sh <steam-shelfmark binary> <make_fixture binary> [man page]
 # HOME points into a temp dir, so even default paths can't reach a real Steam
 # folder or the user's saved edits.
 set -eu
 
 BIN=$1
 FIXTURE=$2
+MANPAGE=${3:-}
 T=$(mktemp -d "${TMPDIR:-/tmp}/cli_test.XXXXXX")
 trap 'rm -rf "$T"' EXIT
 export HOME="$T/home"
@@ -162,6 +163,16 @@ check "unknown app says how to find ids" err 1 "find app ids with: steam-shelfma
 for cmd in $("$BIN" --help | sed -n 's/^  \([a-z][a-z-]*\) .*/\1/p'); do
   check "help $cmd" test "$(code "$BIN" help "$cmd")" -eq 0
 done
+
+# The man page documents every command and is well-formed.
+if [ -n "$MANPAGE" ]; then
+  for cmd in $("$BIN" --help | sed -n 's/^  \([a-z][a-z-]*\) .*/\1/p'); do
+    check "man page documents $cmd" grep -q "^\.It Cm $cmd\( \|$\)" "$MANPAGE"
+  done
+  if command -v mandoc >/dev/null 2>&1; then
+    check "man page lints clean" mandoc -Tlint -Wwarning "$MANPAGE"
+  fi
+fi
 
 # The defaults resolved into the temp HOME, never a real one.
 out=$("$BIN" --help 2>&1 || true)

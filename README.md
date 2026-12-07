@@ -25,7 +25,11 @@ Requires CMake 3.20+, a C++20 compiler and nlohmann/json (`brew install nlohmann
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ctest --test-dir build
+cmake --install build --prefix ~/.local   # optional: bin/steam-shelfmark + man page
 ```
+
+`-DBUILD_TESTING=OFF` skips building the tests. `man steam-shelfmark` (or
+`man ./man/steam-shelfmark.1` from the repo) documents every command.
 
 ## Use
 
@@ -33,7 +37,7 @@ Quit Steam first: Steam rewrites appinfo.vdf when it quits, so anything written
 while it runs is lost. The tool refuses to write while Steam is running.
 
 ```sh
-B=./build/steam-shelfmark
+B=./build/steam-shelfmark                         # or steam-shelfmark, once installed
 $B list "baldur"                                  # find the app id
 $B set-name 1086940 "Baldur's Gate 3 (custom)"    # saved, then applied
 $B set-sortas 1086940 "ZZZ Baldur's Gate 3"       # sort order, name unchanged

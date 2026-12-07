@@ -1,0 +1,224 @@
+.\" SPDX-License-Identifier: GPL-3.0-or-later
+.Dd December 8, 2026
+.Dt STEAM-SHELFMARK 1
+.Os
+.Sh NAME
+.Nm steam-shelfmark
+.Nd rename games in your local Steam library
+.Sh SYNOPSIS
+.Nm
+.Ar command
+.Op Ar arguments
+.Op Ar options
+.Nm
+.Cm help
+.Op Ar command
+.Nm
+.Fl -version
+.Sh DESCRIPTION
+.Nm
+changes the name a game shows in your Steam library, and the text the library
+sorts it by, on this Mac only.
+Steam has no setting for this; the names live in Steam's cache file
+.Pa appinfo.vdf ,
+which
+.Nm
+edits directly.
+.Pp
+Steam replaces a game's data in that file whenever Valve updates the game,
+which undoes the edit.
+So every edit is also saved to a file of its own, and
+.Cm apply
+puts all saved edits back in one go.
+.Pp
+Quit Steam before any command that writes: Steam keeps
+.Pa appinfo.vdf
+in memory and writes it back when it quits, so a change made while it runs
+would be lost.
+.Nm
+refuses to write while Steam is running.
+.Ss Safety
+Before writing
+.Pa appinfo.vdf ,
+.Nm
+copies it to a timestamped backup (the newest 10 are kept), writes the new
+version to a temporary file, reads that back and checks it describes exactly
+the intended change, and only then renames it into place.
+Every game other than the edited ones stays byte for byte the same.
+.Sh COMMANDS
+.Ss Renaming
+.Bl -tag -width Ds
+.It Cm set-name Ar appid name
+Save
+.Ar name
+as the display name of app
+.Ar appid
+and write it into
+.Pa appinfo.vdf .
+The first time, the name Steam had is recorded, so
+.Cm remove
+can restore it.
+A name starting with
+.Ql -
+must follow
+.Fl - .
+.It Cm set-sortas Ar appid text
+Like
+.Cm set-name ,
+for the sort key: the library sorts the app by
+.Ar text
+but still shows its name.
+.It Cm apply
+Write every saved edit into
+.Pa appinfo.vdf .
+Apps that already have them are left alone; apps not in the file are reported
+and their edits kept.
+Exits 1 if an app could not be edited.
+.It Cm list-overrides
+Show each saved edit, the original it replaced, and whether
+.Pa appinfo.vdf
+has it now:
+.Dq active ,
+.Dq overwritten by Steam
+(run
+.Cm apply ) ,
+or
+.Dq not in appinfo.vdf .
+.It Cm remove Ar appid Op Fl -name | Fl -sortas
+Restore the recorded original in
+.Pa appinfo.vdf ,
+only where the file still has the edited value, and forget the saved edit.
+Without
+.Fl -name
+or
+.Fl -sortas ,
+both fields.
+.It Cm backups
+List the backups of
+.Pa appinfo.vdf ,
+newest first, and show how to restore one.
+Works even when
+.Pa appinfo.vdf
+can't be read.
+.El
+.Ss Inspecting
+.Bl -tag -width Ds
+.It Cm list Op Ar filter
+App IDs and names, optionally only those whose name contains
+.Ar filter
+(case-insensitive).
+.It Cm name Ar appid
+Print one app's name.
+.It Cm dump Ar appid
+Print one app's metadata as text.
+.It Cm info
+The file's format version, app count and string table size.
+.El
+.Ss Diagnostics
+.Bl -tag -width Ds
+.It Cm header Ar appid
+An entry's header fields, with stored and recomputed hashes.
+.It Cm verify
+Recompute every entry's hashes and compare them to the stored ones.
+Fails if a binary hash doesn't match; text hashes are informational, as Steam's
+own often can't be reproduced.
+.It Cm hashtext Ar appid
+The exact text whose SHA-1 is the entry's text hash.
+.It Cm roundtrip Op Fl -out Ar file
+Parse and re-encode the file and check the result is byte-identical;
+.Fl -out
+also writes it to
+.Ar file
+(never to Steam's own).
+.El
+.Sh OPTIONS
+.Bl -tag -width Ds
+.It Fl -dry-run
+Show what would change; write nothing.
+For
+.Cm set-name ,
+.Cm set-sortas ,
+.Cm apply
+and
+.Cm remove .
+.It Fl -name , Fl -sortas
+For
+.Cm remove :
+only this field.
+.It Fl f Ar path , Fl -file Ar path
+Use
+.Ar path
+instead of Steam's
+.Pa appinfo.vdf .
+Its backups go next to it.
+.It Fl -overrides Ar path
+Use
+.Ar path
+as the saved-edits file.
+.It Fl h , Fl -help
+Show help; with a command, help for that command.
+.It Fl -version
+Print the version.
+.El
+.Sh FILES
+.Bl -tag -width Ds
+.It Pa ~/Library/Application Support/Steam/appcache/appinfo.vdf
+Steam's app metadata cache, which is edited.
+.It Pa ~/Library/Application Support/steam-shelfmark/overrides.json
+The saved edits: a JSON object mapping app IDs to
+.Dq name ,
+.Dq sortas
+and the recorded
+.Dq original
+values.
+It may be edited by hand; an entry without a recorded original gets one the
+next time it is applied.
+.It Pa ~/Library/Application Support/steam-shelfmark/backups/
+Backups of Steam's
+.Pa appinfo.vdf ,
+named
+.Pa appinfo.vdf.bak- Ns Ar YYYYmmdd-HHMMSS .
+.El
+.Sh EXIT STATUS
+.Bl -tag -width Ds -compact
+.It 0
+Success.
+.It 1
+An error, such as Steam running, an unknown app or an unreadable file.
+.It 2
+Wrong usage: unknown command or option, or wrong arguments.
+.El
+.Sh EXAMPLES
+Find a game's app ID, rename it, and sort it last:
+.Bd -literal -offset indent
+$ steam-shelfmark list baldur
+1086940 Baldur's Gate 3
+$ steam-shelfmark set-name 1086940 "BG3"
+$ steam-shelfmark set-sortas 1086940 "ZZZ BG3"
+.Ed
+.Pp
+After Steam has updated the game, put the edits back:
+.Bd -literal -offset indent
+$ steam-shelfmark list-overrides
+$ steam-shelfmark apply
+.Ed
+.Pp
+Undo the rename and forget it:
+.Bd -literal -offset indent
+$ steam-shelfmark remove 1086940
+.Ed
+.Sh SEE ALSO
+.Lk https://github.com/metetolga/steam-shelfmark
+.Sh CAVEATS
+Edits only change this Mac's library view; nothing is sent to Steam.
+.Pp
+Each entry in
+.Pa appinfo.vdf
+carries a hash of a text form of its data that often can't be reproduced
+exactly;
+.Nm
+recomputes it for the entries it edits, as other tools do, and Steam accepts
+that.
+.Pp
+.Nm
+is free software under the GPL, version 3 or later.
