@@ -11,19 +11,12 @@
 
 #include "appinfo/appinfo.hpp"
 #include "bytes.hpp"
+#include "check.hpp"
 #include "shelfmark/io.hpp"
 
 using namespace appinfo;
 using detail::ByteWriter;
 
-static int failures = 0;
-#define CHECK(cond)                                                          \
-  do {                                                                       \
-    if (!(cond)) {                                                           \
-      std::cerr << __FILE__ << ":" << __LINE__ << ": CHECK failed: " #cond "\n"; \
-      ++failures;                                                            \
-    }                                                                        \
-  } while (0)
 
 namespace {
 
@@ -142,16 +135,6 @@ void testTextVdfForHash() {
         "\"o\"\n{\n}\n\"n\"\t\t\"4294967295\"\n");
 }
 
-// True if f throws; if `message` is given, the exception's what() must equal it.
-template <typename F>
-bool throws(F&& f, const char* message = nullptr) {
-  try {
-    f();
-  } catch (const std::exception& e) {
-    return !message || std::string(e.what()) == message;
-  }
-  return false;
-}
 
 void testSetName(int version) {
   const auto bytes = makeFile(version);
@@ -316,10 +299,5 @@ int main() {
   testSafeReplace();
   testRejectsGarbage();
 
-  if (failures) {
-    std::cerr << failures << " check(s) failed\n";
-    return EXIT_FAILURE;
-  }
-  std::cout << "all tests passed\n";
-  return EXIT_SUCCESS;
+  return testResult();
 }

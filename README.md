@@ -19,6 +19,8 @@ macos/             SwiftUI front end (later)
 
 ## Build
 
+Requires CMake 3.20+, a C++20 compiler and nlohmann/json (`brew install nlohmann-json`).
+
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build

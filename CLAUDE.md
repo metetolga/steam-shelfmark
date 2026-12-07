@@ -4,6 +4,7 @@ Rename games (`common/name`, `common/sortas`) in Steam's local `appinfo.vdf` on 
 GPL-3.0. Scope is names only: no artwork, launch options or other metadata.
 
 ## Build & test
+Needs nlohmann/json (`brew install nlohmann-json`); it's the only dependency.
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
 cmake --build build
@@ -13,15 +14,16 @@ ctest --test-dir build --output-on-failure
 ## Layout
 - `include/appinfo/`, `src/core/`: C++20 core library `appinfo` (no platform code except `defaultAppInfoPath`)
 - `include/shelfmark/io.hpp`, `src/io/`: `shelfmark_io` library: Steam process check (macOS libproc) and `safeReplace` (backup, temp file, validate, rename)
+- `include/shelfmark/overrides.hpp`, `src/overrides/`: `shelfmark_overrides` library: the saved-edits JSON file (nlohmann/json, linked PRIVATE)
 - `src/cli/main.cpp`: the `steam-shelfmark` CLI
 - `docs/manual-test-set-*.md`: manual tests against the real Steam (BG3, 1086940)
-- `tests/`: synthetic files only, built in code
+- `tests/`: synthetic files only, built in code; shared helpers in `tests/check.hpp`
 - `macos/`: SwiftUI app (later)
 
 ## Rules
 - Tests never touch `~/Library/Application Support/Steam`. Manual checks on real data use a copy in a scratch dir.
 - Never write Steam's file while Steam is running (process `steam_osx`). Back up with a timestamp, write a temp file in the same dir, re-parse it, then rename.
-- Zero dependencies. One commit per reviewable step; each step builds and passes ctest.
+- Dependencies: only nlohmann/json, and only in `shelfmark_overrides`. The `appinfo` core stays dependency-free. One commit per reviewable step; each step builds and passes ctest.
 - No Claude attribution (Co-Authored-By etc.) in commits or PRs.
 - Everything user-facing is named `steam-shelfmark`: CMake project, CLI binary, app, and the
   data folder `~/Library/Application Support/steam-shelfmark/`. Internal namespace: `shelfmark`.
