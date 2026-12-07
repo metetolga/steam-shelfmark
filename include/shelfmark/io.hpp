@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Platform and file-system layer for writing Steam's appinfo.vdf safely.
 // Kept out of the appinfo core library, which stays free of platform code.
 #pragma once

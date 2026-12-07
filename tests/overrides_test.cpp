@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // The overrides file: parsing, validation errors, and writing it back.
 #include <unistd.h>
 

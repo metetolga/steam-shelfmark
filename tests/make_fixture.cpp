@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Writes a synthetic appinfo.vdf (fixtures::makeFile) for the CLI test.
 // usage: make_fixture <out path> <version 27|28|29>
 #include <iostream>

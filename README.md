@@ -57,8 +57,11 @@ Inspecting: `info`, `dump <appid>`, `header <appid>`, `verify`, `roundtrip`.
 
 1. **Parser + round-trip**: confirmed on a real v29 file.
 2. **Rename**: `set-name` and `set-sortas`, both checked in Steam.
-3. **Saved edits** ← you are here: `overrides.json`, `apply`, `list-overrides`, `remove`
-   (manual test: `docs/manual-test-apply.md`).
-4. **CLI polish + Homebrew formula**.
+3. **Saved edits**: `overrides.json`, `apply`, `list-overrides`, `remove`, checked in Steam.
+4. **CLI polish + Homebrew formula** ← you are here.
 5. **macOS app**: SwiftUI table + search, "quit Steam → patch → relaunch" button,
    calling the core through Swift/C++ interop.
+
+## License
+
+GPL-3.0-or-later. See `LICENSE`.

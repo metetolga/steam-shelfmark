@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Applying saved overrides to an in-memory appinfo.vdf, and reverting them.
 // Pure: nothing here touches the file system.
 #pragma once

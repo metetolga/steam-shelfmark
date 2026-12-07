@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # End-to-end test of the steam-shelfmark CLI on generated files.
 # usage: cli_test.sh <steam-shelfmark binary> <make_fixture binary>
 # HOME points into a temp dir, so even default paths can't reach a real Steam

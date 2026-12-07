@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Steam's binary KeyValues format, as embedded in each appinfo.vdf entry.
 #pragma once
 

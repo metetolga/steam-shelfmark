@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Minimal test helpers shared by the test executables (no framework).
 #pragma once
 

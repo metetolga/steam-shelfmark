@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // applyOverrides / revertOverride on synthetic files. Expected results are
 // built independently with fixtures::makeFileWith.
 #include "check.hpp"

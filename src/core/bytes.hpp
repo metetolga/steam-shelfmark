@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Little helpers for reading and writing the little-endian binary layout.
 // Internal to the core library (not installed under include/).
 #pragma once

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // steam-shelfmark — rename games in Steam's appinfo.vdf and keep them renamed.
 // Commands that write live in edit.cpp and go through safeReplace/atomicWrite.
 #include <algorithm>

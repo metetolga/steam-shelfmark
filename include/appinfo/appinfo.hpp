@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Reader/writer for Steam's appcache/appinfo.vdf.
 //
 // Layout (all little-endian):

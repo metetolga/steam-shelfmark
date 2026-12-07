@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Synthetic appinfo.vdf files built byte by byte, independently of the writer
 // under test. Each app's KV data is:
 //   appinfo { common { name "<name>"  gameid 4242  rating 4.5  [sortas "<s>"] } }

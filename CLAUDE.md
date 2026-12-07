@@ -25,6 +25,8 @@ ctest --test-dir build --output-on-failure
 - Never write Steam's file while Steam is running (process `steam_osx`). Back up with a timestamp, write a temp file in the same dir, re-parse it, then rename.
 - Dependencies: only nlohmann/json, and only in `shelfmark_overrides`. The `appinfo` core stays dependency-free. One commit per reviewable step; each step builds and passes ctest.
 - Write order: set/apply save overrides.json first, then appinfo.vdf; remove writes appinfo.vdf first. A failure in between then leaves the saved edits describing at least what's in appinfo.vdf.
+- License GPL-3.0-or-later; every source file starts with `// SPDX-License-Identifier: GPL-3.0-or-later`.
+- Stage files by name after `git status`; never `git add -A` (a real appinfo.vdf got committed that way once). `*.vdf` is gitignored.
 - No Claude attribution (Co-Authored-By etc.) in commits or PRs.
 - Everything user-facing is named `steam-shelfmark`: CMake project, CLI binary, app, and the
   data folder `~/Library/Application Support/steam-shelfmark/`. Internal namespace: `shelfmark`.
@@ -48,3 +50,5 @@ Only list facts checked against a real `appinfo.vdf` (checked 2026-12-07, Steam 
   Confirmed by the user's manual test (2026-12-07): string table went 1646 -> 1647, Steam
   accepted the added key, the library sorted BG3 by sortas ("ZZZ …" moved it to the bottom)
   while still showing its real name, and the sortas was still in the file afterwards.
+- Saved edits (milestone 3) confirmed by the user's manual test (2026-12-07, `docs/manual-test-apply.md`): set/apply/remove,
+  overwrite detection and the Steam-running refusal all behave as designed against a real Steam.

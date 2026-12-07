@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Builds tiny synthetic appinfo.vdf files (v27, v28, v29) by hand, then checks
 // that the parser reads them correctly and the writer reproduces them exactly.
 #include <unistd.h>
