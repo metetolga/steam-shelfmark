@@ -14,7 +14,7 @@ ctest --test-dir build --output-on-failure
 ## Layout
 - `include/appinfo/`, `src/core/`: C++20 core library `appinfo` (no platform code except `defaultAppInfoPath`)
 - `include/shelfmark/io.hpp`, `src/io/`: `shelfmark_io` library: Steam process check (macOS libproc) and `safeReplace` (backup, temp file, validate, rename)
-- `include/shelfmark/overrides.hpp`, `src/overrides/`: `shelfmark_overrides` library: the saved-edits JSON file (nlohmann/json, linked PRIVATE)
+- `include/shelfmark/{overrides,apply}.hpp`, `src/overrides/`: `shelfmark_overrides` library: the saved-edits JSON file (nlohmann/json, linked PRIVATE), and `applyOverrides` / `revertOverride` (pure, no file I/O)
 - `src/cli/main.cpp`: the `steam-shelfmark` CLI
 - `docs/manual-test-set-*.md`: manual tests against the real Steam (BG3, 1086940)
 - `tests/`: synthetic files only, built in code; shared helpers in `tests/check.hpp`

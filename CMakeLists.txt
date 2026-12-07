@@ -33,13 +33,18 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
   target_compile_options(shelfmark_io PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
-# --- Overrides: the user's saved edits as JSON ------------------------------
+# --- Overrides: the user's saved edits (JSON) and applying them --------------
 # nlohmann/json: `brew install nlohmann-json`. Linked PRIVATE so no JSON types
 # leak into shelfmark/overrides.hpp.
 find_package(nlohmann_json 3.11 REQUIRED)
-add_library(shelfmark_overrides src/overrides/overrides.cpp)
-target_include_directories(shelfmark_overrides PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(shelfmark_overrides PRIVATE nlohmann_json::nlohmann_json)
+add_library(shelfmark_overrides
+  src/overrides/overrides.cpp
+  src/overrides/apply.cpp
+)
+target_link_libraries(shelfmark_overrides
+  PUBLIC  appinfo
+  PRIVATE nlohmann_json::nlohmann_json
+)
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
   target_compile_options(shelfmark_overrides PRIVATE -Wall -Wextra -Wpedantic)
 endif()
@@ -58,3 +63,8 @@ add_test(NAME appinfo_tests COMMAND appinfo_tests)
 add_executable(overrides_tests tests/overrides_test.cpp)
 target_link_libraries(overrides_tests PRIVATE shelfmark_overrides)
 add_test(NAME overrides_tests COMMAND overrides_tests)
+
+add_executable(apply_tests tests/apply_test.cpp)
+target_link_libraries(apply_tests PRIVATE shelfmark_overrides)
+target_include_directories(apply_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/core)
+add_test(NAME apply_tests COMMAND apply_tests)
