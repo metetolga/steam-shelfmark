@@ -242,7 +242,8 @@ void checkEncoding(const AppInfoFile& expected, std::span<const std::uint8_t> by
   }
 }
 
-void checkOnlyAppChanged(const AppInfoFile& before, const AppInfoFile& after, std::uint32_t appId) {
+void checkOnlyAppsChanged(const AppInfoFile& before, const AppInfoFile& after,
+                          const std::set<std::uint32_t>& appIds) {
   auto fail = [](const std::string& what) { throw std::logic_error("unexpected change: " + what); };
   if (after.version != before.version || after.universe != before.universe) fail("file header");
   if (after.stringTable.size() < before.stringTable.size() ||
@@ -253,7 +254,7 @@ void checkOnlyAppChanged(const AppInfoFile& before, const AppInfoFile& after, st
     const AppEntry& b = before.apps[i];
     const AppEntry& a = after.apps[i];
     if (a.appId != b.appId) fail("app order");
-    if (a.appId == appId) continue;
+    if (appIds.contains(a.appId)) continue;
     if (a.rawBlob != b.rawBlob || a.textHash != b.textHash || a.binaryHash != b.binaryHash ||
         a.infoState != b.infoState || a.lastUpdated != b.lastUpdated || a.picsToken != b.picsToken ||
         a.changeNumber != b.changeNumber)

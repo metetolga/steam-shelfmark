@@ -20,6 +20,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -96,10 +97,15 @@ struct AppInfoFile {
 // difference. Used to check a new file before it replaces the original.
 void checkEncoding(const AppInfoFile& expected, std::span<const std::uint8_t> bytes);
 
-// Require that `after` differs from `before` only in app `appId`: same header,
-// before's string table is a prefix of after's (keys only appended), same apps
-// in the same order, and every other entry identical. Throws std::logic_error.
-void checkOnlyAppChanged(const AppInfoFile& before, const AppInfoFile& after, std::uint32_t appId);
+// Require that `after` differs from `before` only in the apps in `appIds`: same
+// header, before's string table is a prefix of after's (keys only appended),
+// same apps in the same order, and every other entry identical.
+// Throws std::logic_error.
+void checkOnlyAppsChanged(const AppInfoFile& before, const AppInfoFile& after,
+                          const std::set<std::uint32_t>& appIds);
+inline void checkOnlyAppChanged(const AppInfoFile& before, const AppInfoFile& after, std::uint32_t appId) {
+  checkOnlyAppsChanged(before, after, {appId});
+}
 
 std::vector<std::uint8_t> readFile(const std::filesystem::path& path);
 void writeFile(const std::filesystem::path& path, std::span<const std::uint8_t> bytes);
