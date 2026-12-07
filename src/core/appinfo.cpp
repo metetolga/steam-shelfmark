@@ -145,15 +145,72 @@ const AppEntry* AppInfoFile::find(std::uint32_t appId) const {
   return const_cast<AppInfoFile*>(this)->find(appId);
 }
 
-void AppInfoFile::setName(std::uint32_t appId, std::string name) {
-  AppEntry* e = find(appId);
+namespace {
+
+AppEntry& requireEntry(AppInfoFile& f, std::uint32_t appId) {
+  AppEntry* e = f.find(appId);
   if (!e) throw std::runtime_error("app " + std::to_string(appId) + " not in appinfo.vdf");
-  KvNode* n = e->data.findPath({"appinfo", "common", "name"});
+  return *e;
+}
+
+KvNode& requireCommon(AppEntry& e) {
+  KvNode* c = e.data.findPath({"appinfo", "common"});
+  if (!c || c->type != KvType::Object)
+    throw std::runtime_error("app " + std::to_string(e.appId) + " has no appinfo/common section");
+  return *c;
+}
+
+void requireNoNul(std::string_view what, std::string_view s) {
+  if (s.find('\0') != std::string_view::npos) throw std::runtime_error(std::string(what) + " contains a NUL byte");
+}
+
+}  // namespace
+
+void AppInfoFile::setName(std::uint32_t appId, std::string name) {
+  requireNoNul("name", name);
+  AppEntry& e = requireEntry(*this, appId);
+  KvNode* n = requireCommon(e).child("name");
   if (!n || n->type != KvType::String)
     throw std::runtime_error("app " + std::to_string(appId) + " has no appinfo/common/name string");
-  if (name.find('\0') != std::string::npos) throw std::runtime_error("name contains a NUL byte");
   n->value = std::move(name);
-  rehash(*e);
+  rehash(e);
+}
+
+void AppInfoFile::setSortAs(std::uint32_t appId, std::string sortAs) {
+  requireNoNul("sortas", sortAs);
+  AppEntry& e = requireEntry(*this, appId);
+  KvNode& common = requireCommon(e);
+  if (KvNode* n = common.child("sortas")) {
+    if (n->type != KvType::String)
+      throw std::runtime_error("app " + std::to_string(appId) + " has a non-string appinfo/common/sortas");
+    n->value = std::move(sortAs);
+  } else {
+    KvNode added;
+    added.type = KvType::String;
+    added.key = "sortas";
+    if (hasStringTable()) added.keyIndex = internKey(added.key);
+    added.value = std::move(sortAs);
+    common.children.push_back(std::move(added));
+  }
+  rehash(e);
+}
+
+bool AppInfoFile::removeSortAs(std::uint32_t appId) {
+  AppEntry& e = requireEntry(*this, appId);
+  auto& kids = requireCommon(e).children;
+  const auto it = std::find_if(kids.begin(), kids.end(), [](const KvNode& n) { return n.key == "sortas"; });
+  if (it == kids.end()) return false;
+  kids.erase(it);
+  rehash(e);
+  return true;
+}
+
+std::uint32_t AppInfoFile::internKey(std::string_view key) {
+  if (!hasStringTable()) throw std::logic_error("internKey on a file without a string table");
+  const auto it = std::find(stringTable.begin(), stringTable.end(), key);
+  if (it != stringTable.end()) return static_cast<std::uint32_t>(it - stringTable.begin());
+  stringTable.emplace_back(key);
+  return static_cast<std::uint32_t>(stringTable.size() - 1);
 }
 
 void AppInfoFile::rehash(AppEntry& e) const {
@@ -182,6 +239,25 @@ void checkEncoding(const AppInfoFile& expected, std::span<const std::uint8_t> by
     if (got.hasBinaryHash() && g.binaryHash != x.binaryHash) fail(id + " binary hash");
     if (g.rawBlob != x.rawBlob) fail(id + " data");
     if (got.hasBinaryHash() && sha1(g.rawBlob) != g.binaryHash) fail(id + " binary hash does not match its data");
+  }
+}
+
+void checkOnlyAppChanged(const AppInfoFile& before, const AppInfoFile& after, std::uint32_t appId) {
+  auto fail = [](const std::string& what) { throw std::logic_error("unexpected change: " + what); };
+  if (after.version != before.version || after.universe != before.universe) fail("file header");
+  if (after.stringTable.size() < before.stringTable.size() ||
+      !std::equal(before.stringTable.begin(), before.stringTable.end(), after.stringTable.begin()))
+    fail("existing string-table keys");
+  if (after.apps.size() != before.apps.size()) fail("app count");
+  for (std::size_t i = 0; i < before.apps.size(); ++i) {
+    const AppEntry& b = before.apps[i];
+    const AppEntry& a = after.apps[i];
+    if (a.appId != b.appId) fail("app order");
+    if (a.appId == appId) continue;
+    if (a.rawBlob != b.rawBlob || a.textHash != b.textHash || a.binaryHash != b.binaryHash ||
+        a.infoState != b.infoState || a.lastUpdated != b.lastUpdated || a.picsToken != b.picsToken ||
+        a.changeNumber != b.changeNumber)
+      fail("app " + std::to_string(a.appId));
   }
 }
 

@@ -5,7 +5,9 @@
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
+#include <optional>
 #include <string>
+#include <tuple>
 
 #include "appinfo/appinfo.hpp"
 #include "bytes.hpp"
@@ -25,8 +27,10 @@ static int failures = 0;
 
 namespace {
 
-// appinfo { common { name "<name>"  gameid <int32>  rating <float> } }
-std::vector<std::uint8_t> makeBlob(bool indexed, const std::string& name) {
+// appinfo { common { name "<name>"  gameid <int32>  rating <float> [sortas "<s>"] } }
+// In indexed (v29) form "sortas" is string-table index 5.
+std::vector<std::uint8_t> makeBlob(bool indexed, const std::string& name,
+                                   const std::optional<std::string>& sortas = std::nullopt) {
   ByteWriter w;
   auto key = [&](std::uint32_t idx, const char* text) {
     if (indexed) w.put(idx);
@@ -37,6 +41,7 @@ std::vector<std::uint8_t> makeBlob(bool indexed, const std::string& name) {
   w.put<std::uint8_t>(0x01); key(2, "name"); w.cstring(name);
   w.put<std::uint8_t>(0x02); key(3, "gameid"); w.put<std::int32_t>(4242);
   w.put<std::uint8_t>(0x03); key(4, "rating"); w.put<float>(4.5f);
+  if (sortas) { w.put<std::uint8_t>(0x01); key(5, "sortas"); w.cstring(*sortas); }
   w.put<std::uint8_t>(0x08);  // end common
   w.put<std::uint8_t>(0x08);  // end appinfo
   w.put<std::uint8_t>(0x08);  // end root
@@ -45,8 +50,17 @@ std::vector<std::uint8_t> makeBlob(bool indexed, const std::string& name) {
 
 const std::vector<std::string> tableKeys = {"appinfo", "common", "name", "gameid", "rating"};
 
-std::vector<std::uint8_t> makeFile(int version, const std::string& hl2Name = "Half-Life 2") {
+struct Sorts {
+  std::optional<std::string> hl, hl2;
+};
+
+// Two apps; optional sortas on either. The string table gets "sortas"
+// appended (index 5) if any app has one, as Steam's would.
+std::vector<std::uint8_t> makeFile(int version, const std::string& hl2Name = "Half-Life 2",
+                                   const Sorts& sorts = {}) {
   const bool indexed = version >= 29;
+  auto keys = tableKeys;
+  if (sorts.hl || sorts.hl2) keys.push_back("sortas");
   ByteWriter w;
   w.put(version == 27 ? kMagicV27 : version == 28 ? kMagicV28 : kMagicV29);
   w.put<std::uint32_t>(1);  // universe
@@ -56,16 +70,17 @@ std::vector<std::uint8_t> makeFile(int version, const std::string& hl2Name = "Ha
     w.put<std::int64_t>(0);
   }
 
-  const std::pair<std::uint32_t, std::string> apps[] = {{70, "Half-Life"}, {220, hl2Name}};
-  for (const auto& [id, name] : apps) {
-    const auto blob = makeBlob(indexed, name);
+  const std::tuple<std::uint32_t, std::string, std::optional<std::string>> apps[] = {
+      {70, "Half-Life", sorts.hl}, {220, hl2Name, sorts.hl2}};
+  for (const auto& [id, name, sortas] : apps) {
+    const auto blob = makeBlob(indexed, name, sortas);
     const std::uint32_t header = 4 + 4 + 8 + 20 + 4 + (version >= 28 ? 20 : 0);
     w.put(id);
     w.put(static_cast<std::uint32_t>(header + blob.size()));
     w.put<std::uint32_t>(2);           // infoState
     w.put<std::uint32_t>(1700000000);  // lastUpdated
     w.put<std::uint64_t>(0);           // picsToken
-    const auto text = textVdfForHash(parseKv(blob, indexed ? &tableKeys : nullptr));
+    const auto text = textVdfForHash(parseKv(blob, indexed ? &keys : nullptr));
     w.bytes(sha1({reinterpret_cast<const std::uint8_t*>(text.data()), text.size()}));
     w.put<std::uint32_t>(123456);      // changeNumber
     if (version >= 28) w.bytes(sha1(blob));
@@ -75,8 +90,8 @@ std::vector<std::uint8_t> makeFile(int version, const std::string& hl2Name = "Ha
 
   if (indexed) {
     w.patch(offPos, static_cast<std::int64_t>(w.size()));
-    w.put(static_cast<std::uint32_t>(tableKeys.size()));
-    for (const auto& k : tableKeys) w.cstring(k);
+    w.put(static_cast<std::uint32_t>(keys.size()));
+    for (const auto& k : keys) w.cstring(k);
   }
   return w.take();
 }
@@ -162,6 +177,59 @@ void testSetName(int version) {
   CHECK(throws([&] { f.setName(999, "x"); }));  // unknown app
 }
 
+void testSortAs(int version) {
+  const auto original = AppInfoFile::parse(makeFile(version));
+  CHECK(original.find(220)->data.findPath({"appinfo", "common", "sortas"}) == nullptr);
+
+  // First sortas: key appended to the string table (v29), only app 220 changes,
+  // and the result equals a file built from scratch with that sortas.
+  auto f = original;
+  f.setSortAs(220, "Half Life Two");
+  CHECK(f.serialize() == makeFile(version, "Half-Life 2", {.hl2 = "Half Life Two"}));
+  CHECK(!throws([&] { checkOnlyAppChanged(original, f, 220); }));
+  CHECK(throws([&] { checkOnlyAppChanged(original, f, 70); }));
+  CHECK(!throws([&] { checkEncoding(f, f.serialize()); }));
+  if (version >= 29) {
+    CHECK(f.stringTable.size() == tableKeys.size() + 1);
+    CHECK(f.stringTable.back() == "sortas");
+  } else {
+    CHECK(f.stringTable.empty());
+  }
+
+  // Second app reuses the key; no second "sortas" in the table.
+  const auto withOne = f;
+  f.setSortAs(70, "Half Life One");
+  CHECK(f.stringTable.size() == withOne.stringTable.size());
+  CHECK(f.serialize() == makeFile(version, "Half-Life 2", {.hl = "Half Life One", .hl2 = "Half Life Two"}));
+  CHECK(!throws([&] { checkOnlyAppChanged(withOne, f, 70); }));
+
+  // Changing an existing sortas edits it in place.
+  f.setSortAs(220, "HL2");
+  CHECK(f.serialize() == makeFile(version, "Half-Life 2", {.hl = "Half Life One", .hl2 = "HL2"}));
+
+  // Removing restores the app's original data; the table key stays.
+  auto g = withOne;
+  CHECK(g.removeSortAs(220));
+  CHECK(!g.removeSortAs(220));
+  CHECK(g.find(220)->rawBlob == original.find(220)->rawBlob);
+  CHECK(g.find(220)->binaryHash == original.find(220)->binaryHash);
+  CHECK(g.stringTable.size() == withOne.stringTable.size());
+
+  CHECK(throws([&] { f.setSortAs(999, "x"); }));
+}
+
+// A file whose string table loses or reorders keys must be rejected, since
+// that would change what other entries' indices point to.
+void testCheckOnlyAppChangedTable() {
+  const auto original = AppInfoFile::parse(makeFile(29));
+  auto f = original;
+  std::swap(f.stringTable[0], f.stringTable[1]);
+  CHECK(throws([&] { checkOnlyAppChanged(original, f, 220); }));
+  f = original;
+  f.stringTable.pop_back();
+  CHECK(throws([&] { checkOnlyAppChanged(original, f, 220); }));
+}
+
 // Fresh, empty directory under the system temp dir; never Steam's folder.
 std::filesystem::path makeTempDir() {
   namespace fs = std::filesystem;
@@ -243,6 +311,8 @@ int main() {
   for (int v : {27, 28, 29}) testVersion(v);
   testTextVdfForHash();
   for (int v : {27, 28, 29}) testSetName(v);
+  for (int v : {27, 28, 29}) testSortAs(v);
+  testCheckOnlyAppChangedTable();
   testSafeReplace();
   testRejectsGarbage();
 
