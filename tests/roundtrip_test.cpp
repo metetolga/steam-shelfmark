@@ -39,6 +39,8 @@ std::vector<std::uint8_t> makeBlob(bool indexed, const std::string& name) {
   return w.take();
 }
 
+const std::vector<std::string> tableKeys = {"appinfo", "common", "name", "gameid", "rating"};
+
 std::vector<std::uint8_t> makeFile(int version) {
   const bool indexed = version >= 29;
   ByteWriter w;
@@ -59,7 +61,8 @@ std::vector<std::uint8_t> makeFile(int version) {
     w.put<std::uint32_t>(2);           // infoState
     w.put<std::uint32_t>(1700000000);  // lastUpdated
     w.put<std::uint64_t>(0);           // picsToken
-    w.bytes(Sha1Digest{});             // textHash (not checked yet)
+    const auto text = textVdfForHash(parseKv(blob, indexed ? &tableKeys : nullptr));
+    w.bytes(sha1({reinterpret_cast<const std::uint8_t*>(text.data()), text.size()}));
     w.put<std::uint32_t>(123456);      // changeNumber
     if (version >= 28) w.bytes(sha1(blob));
     w.bytes(blob);
@@ -68,9 +71,8 @@ std::vector<std::uint8_t> makeFile(int version) {
 
   if (indexed) {
     w.patch(offPos, static_cast<std::int64_t>(w.size()));
-    const char* keys[] = {"appinfo", "common", "name", "gameid", "rating"};
-    w.put<std::uint32_t>(5);
-    for (auto k : keys) w.cstring(k);
+    w.put(static_cast<std::uint32_t>(tableKeys.size()));
+    for (const auto& k : tableKeys) w.cstring(k);
   }
   return w.take();
 }
@@ -93,8 +95,32 @@ void testVersion(int version) {
   if (hl2) {
     CHECK(hl2->name() && *hl2->name() == "Half-Life 2");
     if (version >= 28) CHECK(sha1(hl2->rawBlob) == hl2->binaryHash);
+    const auto text = textVdfForHash(hl2->data);
+    CHECK(sha1({reinterpret_cast<const std::uint8_t*>(text.data()), text.size()}) == hl2->textHash);
   }
   CHECK(f.serialize() == bytes);
+}
+
+void testTextVdfForHash() {
+  // Expected text written out by hand, independent of the serializer. Covers
+  // nesting, an empty object, backslash doubling, unescaped quotes and an
+  // int32 printed unsigned.
+  const auto root = parseKv(makeBlob(false, R"(A\B "C")"), nullptr);
+  CHECK(textVdfForHash(root) ==
+        "\"appinfo\"\n{\n"
+        "\t\"common\"\n\t{\n"
+        "\t\t\"name\"\t\t\"A\\\\B \"C\"\"\n"
+        "\t\t\"gameid\"\t\t\"4242\"\n"
+        "\t\t\"rating\"\t\t\"4.500000\"\n"
+        "\t}\n"
+        "}\n");
+
+  ByteWriter w;  // { "o" {}  "n" -1 }
+  w.put<std::uint8_t>(0x00); w.cstring("o"); w.put<std::uint8_t>(0x08);
+  w.put<std::uint8_t>(0x02); w.cstring("n"); w.put<std::int32_t>(-1);
+  w.put<std::uint8_t>(0x08);
+  CHECK(textVdfForHash(parseKv(w.take(), nullptr)) ==
+        "\"o\"\n{\n}\n\"n\"\t\t\"4294967295\"\n");
 }
 
 void testRejectsGarbage() {
@@ -123,6 +149,7 @@ void testRejectsGarbage() {
 int main() {
   testSha1();
   for (int v : {27, 28, 29}) testVersion(v);
+  testTextVdfForHash();
   testRejectsGarbage();
 
   if (failures) {

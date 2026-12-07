@@ -27,3 +27,8 @@ Only list facts checked against a real `appinfo.vdf` (checked 2026-12-07, Steam 
 - The layout in `appinfo.hpp` parses the whole file: 213 apps, 1646 string-table keys, no trailing bytes.
 - `serialize()` reproduces the file byte for byte.
 - `binaryHash` == SHA-1 of the KV blob exactly as stored (v29: keys as u32 string-table indices). 213/213 match.
+- Only KV types 0 (object), 1 (string) and 2 (int32) occur. No object repeats a key.
+- `textHash` is **not** reliably reproducible: `textVdfForHash` (tralph3's format) matches 65/213.
+  Signed vs unsigned int32 makes no difference, and neither does how empty objects are rendered. Entries with picsToken != 0 never match (0/44).
+  Working theory (not confirmed): it's the SHA-1 of the text buffer the PICS server sent, which we don't have.
+  `verify` reports it but doesn't fail on it.

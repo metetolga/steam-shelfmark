@@ -24,7 +24,8 @@ commands:
   list [filter]        app IDs and names (case-insensitive filter)
   name <appid>         print one app's name
   dump <appid>         print one app's metadata as text VDF
-  verify               check stored binary hashes against SHA-1 of each blob
+  verify               recompute each entry's text and binary hash, compare to stored
+  hashtext <appid>     print the exact text whose SHA-1 is the entry's text hash
   roundtrip [--out F]  parse + re-encode, confirm output is byte-identical
 
 default file: )" << defaultAppInfoPath().string()
@@ -72,26 +73,31 @@ int cmdList(const AppInfoFile& f, const std::optional<std::string>& filter) {
   return 0;
 }
 
-int cmdVerify(const AppInfoFile& f) {
-  if (!f.hasBinaryHash()) {
-    std::cout << "v" << f.version << " files have no binary hash; nothing to verify.\n";
-    return 0;
-  }
-  std::size_t ok = 0;
-  std::vector<std::uint32_t> bad;
-  for (const auto& e : f.apps) {
-    if (sha1(e.rawBlob) == e.binaryHash)
-      ++ok;
-    else
-      bad.push_back(e.appId);
-  }
-  std::cout << ok << "/" << f.apps.size() << " entries match SHA-1(blob as stored)\n";
+void reportMatches(const char* label, std::size_t total, const std::vector<std::uint32_t>& bad) {
+  std::cout << label << ": " << (total - bad.size()) << "/" << total << " match";
   if (!bad.empty()) {
-    std::cout << "mismatches (first 10):";
+    std::cout << "; mismatches (first 10):";
     for (std::size_t i = 0; i < bad.size() && i < 10; ++i) std::cout << " " << bad[i];
-    std::cout << "\n";
   }
-  return bad.empty() ? 0 : 1;
+  std::cout << "\n";
+}
+
+std::span<const std::uint8_t> asBytes(const std::string& s) {
+  return {reinterpret_cast<const std::uint8_t*>(s.data()), s.size()};
+}
+
+int cmdVerify(const AppInfoFile& f) {
+  std::vector<std::uint32_t> badText, badBinary;
+  for (const auto& e : f.apps) {
+    if (sha1(asBytes(textVdfForHash(e.data))) != e.textHash) badText.push_back(e.appId);
+    if (f.hasBinaryHash() && sha1(e.rawBlob) != e.binaryHash) badBinary.push_back(e.appId);
+  }
+  if (f.hasBinaryHash())
+    reportMatches("binary hash (SHA-1 of blob as stored) ", f.apps.size(), badBinary);
+  // Informational: on real files only part of the stored text hashes are
+  // reproducible from the binary data (see CLAUDE.md), so this doesn't fail verify.
+  reportMatches("text hash   (SHA-1 of hashtext output)", f.apps.size(), badText);
+  return badBinary.empty() ? 0 : 1;
 }
 
 int cmdRoundtrip(const std::vector<std::uint8_t>& original, const AppInfoFile& f,
@@ -144,6 +150,10 @@ int main(int argc, char** argv) {
     if (cmd == "list") return cmdList(file, pos.size() > 1 ? std::optional(pos[1]) : std::nullopt);
     if (cmd == "verify") return cmdVerify(file);
     if (cmd == "roundtrip") return cmdRoundtrip(bytes, file, outPath);
+    if (cmd == "hashtext" && pos.size() > 1) {
+      std::cout << textVdfForHash(requireApp(file, parseAppId(pos[1])).data);
+      return 0;
+    }
     if ((cmd == "name" || cmd == "dump") && pos.size() > 1) {
       const auto& e = requireApp(file, parseAppId(pos[1]));
       if (cmd == "name") {

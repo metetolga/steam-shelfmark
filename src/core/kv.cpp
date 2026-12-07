@@ -2,6 +2,7 @@
 
 #include <cstring>
 #include <sstream>
+#include <stdexcept>
 
 #include "bytes.hpp"
 
@@ -143,6 +144,59 @@ void toText(std::ostringstream& out, const KvNode& parent, int depth) {
   }
 }
 
+void appendEscaped(std::string& out, std::string_view s) {
+  for (char c : s) {
+    if (c == '\\') out += '\\';
+    out += c;
+  }
+}
+
+template <typename T>
+T loadRaw(const std::string& bytes) {
+  if (bytes.size() != sizeof(T)) throw std::logic_error("numeric KeyValues value has wrong width");
+  T v;
+  std::memcpy(&v, bytes.data(), sizeof(T));
+  return v;
+}
+
+// Leaf value as text. Only String and Int32 are confirmed against real hashes;
+// the others are a best guess (see CLAUDE.md).
+std::string leafText(const KvNode& n) {
+  switch (n.type) {
+    case KvType::String: return n.value;
+    case KvType::Int32:
+    case KvType::Pointer:
+    case KvType::Color: return std::to_string(loadRaw<std::uint32_t>(n.value));
+    case KvType::Float32: return std::to_string(loadRaw<float>(n.value));
+    case KvType::UInt64: return std::to_string(loadRaw<std::uint64_t>(n.value));
+    case KvType::Int64: return std::to_string(loadRaw<std::int64_t>(n.value));
+    default: throw std::logic_error("no text form for KeyValues type " +
+                                    std::to_string(static_cast<int>(n.type)));
+  }
+}
+
+void hashText(std::string& out, const KvNode& parent, std::size_t depth) {
+  const std::string tabs(depth, '\t');
+  for (const auto& n : parent.children) {
+    out += tabs;
+    out += '"';
+    appendEscaped(out, n.key);
+    out += '"';
+    if (n.type == KvType::Object) {
+      out += '\n';
+      out += tabs;
+      out += "{\n";
+      hashText(out, n, depth + 1);
+      out += tabs;
+      out += "}\n";
+    } else {
+      out += "\t\t\"";
+      appendEscaped(out, leafText(n));
+      out += "\"\n";
+    }
+  }
+}
+
 }  // namespace
 
 KvNode* KvNode::child(std::string_view k) {
@@ -186,6 +240,12 @@ std::string kvToText(const KvNode& root) {
   std::ostringstream out;
   toText(out, root, 0);
   return out.str();
+}
+
+std::string textVdfForHash(const KvNode& root) {
+  std::string out;
+  hashText(out, root, 0);
+  return out;
 }
 
 }  // namespace appinfo

@@ -59,4 +59,11 @@ std::vector<std::uint8_t> writeKv(const KvNode& root, bool indexedKeys);
 // Human-readable dump in Valve's text-VDF style, for debugging.
 std::string kvToText(const KvNode& root);
 
+// The exact text whose SHA-1 is an entry's `textHash`. Tab-indented text VDF:
+//   <tabs>"key"\t\t"value"\n        leaves
+//   <tabs>"key"\n<tabs>{\n ... <tabs>}\n   objects
+// Backslashes in keys and values are doubled; quotes are not escaped.
+// Int32 values are printed as unsigned decimal.
+std::string textVdfForHash(const KvNode& root);
+
 }  // namespace appinfo
