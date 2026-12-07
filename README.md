@@ -17,6 +17,14 @@ tests/             synthetic v27/v28/v29 files, parse + byte-identical round-tri
 macos/             SwiftUI front end (later)
 ```
 
+## Install
+
+```sh
+brew install metetolga/tap/steam-shelfmark
+```
+
+Then `steam-shelfmark --help` or `man steam-shelfmark`.
+
 ## Build
 
 Requires CMake 3.20+, a C++20 compiler and nlohmann/json (`brew install nlohmann-json`).
@@ -37,7 +45,7 @@ Quit Steam first: Steam rewrites appinfo.vdf when it quits, so anything written
 while it runs is lost. The tool refuses to write while Steam is running.
 
 ```sh
-B=./build/steam-shelfmark                         # or steam-shelfmark, once installed
+B=steam-shelfmark                                 # or ./build/steam-shelfmark from a build
 $B list "baldur"                                  # find the app id
 $B set-name 1086940 "Baldur's Gate 3 (custom)"    # saved, then applied
 $B set-sortas 1086940 "ZZZ Baldur's Gate 3"       # sort order, name unchanged
@@ -63,8 +71,8 @@ Inspecting: `info`, `dump <appid>`, `header <appid>`, `verify`, `roundtrip`.
 1. **Parser + round-trip**: confirmed on a real v29 file.
 2. **Rename**: `set-name` and `set-sortas`, both checked in Steam.
 3. **Saved edits**: `overrides.json`, `apply`, `list-overrides`, `remove`, checked in Steam.
-4. **CLI polish + Homebrew formula** ← you are here.
-5. **macOS app**: SwiftUI table + search, "quit Steam → patch → relaunch" button,
+4. **CLI polish + Homebrew formula**: v0.1.0, `brew install metetolga/tap/steam-shelfmark`.
+5. **macOS app** ← next: SwiftUI table + search, "quit Steam → patch → relaunch" button,
    calling the core through Swift/C++ interop.
 
 ## License

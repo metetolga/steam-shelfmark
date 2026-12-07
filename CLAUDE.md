@@ -58,3 +58,13 @@ Only list facts checked against a real `appinfo.vdf` (checked 2026-12-07, Steam 
   while still showing its real name, and the sortas was still in the file afterwards.
 - Saved edits (milestone 3) confirmed by the user's manual test (2026-12-07, `docs/manual-test-apply.md`): set/apply/remove,
   overwrite detection and the Steam-running refusal all behave as designed against a real Steam.
+
+## Releasing
+1. Bump `project(... VERSION x.y.z)` in CMakeLists.txt; push; wait for CI to pass.
+2. `git tag -a vx.y.z <commit> -m ...` on that commit; `git push origin vx.y.z`.
+3. sha256 of `https://github.com/metetolga/steam-shelfmark/archive/refs/tags/vx.y.z.tar.gz`
+   (download twice, compare). Update url + sha256 in `~/code/homebrew-tap/Formula/steam-shelfmark.rb`.
+4. `brew install --build-from-source metetolga/tap/steam-shelfmark`, `brew test`,
+   `brew audit --strict --online --formula metetolga/tap/steam-shelfmark`, `brew style`; then push the tap.
+The formula's test embeds a `make_fixture ... 29` file as hex; regenerate it if the fixture changes.
+v0.1.0 released 2026-12-08 (tag on 4f5b1cc).
