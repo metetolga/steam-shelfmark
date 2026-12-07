@@ -62,6 +62,7 @@ add_executable(steam-shelfmark
   src/cli/edit.cpp
 )
 target_link_libraries(steam-shelfmark PRIVATE shelfmark_io shelfmark_overrides)
+target_compile_definitions(steam-shelfmark PRIVATE SHELFMARK_VERSION="${PROJECT_VERSION}")
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
   target_compile_options(steam-shelfmark PRIVATE -Wall -Wextra -Wpedantic)
 endif()

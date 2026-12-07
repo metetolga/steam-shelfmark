@@ -18,7 +18,7 @@ CI: `.github/workflows/ci.yml` (macOS; Release and Debug+sanitizers) on every pu
 - `include/appinfo/`, `src/core/`: C++20 core library `appinfo` (no platform code except `defaultAppInfoPath`)
 - `include/shelfmark/io.hpp`, `src/io/`: `shelfmark_io` library: Steam process check (macOS libproc) and `safeReplace` (backup, temp file, validate, rename)
 - `include/shelfmark/{overrides,apply}.hpp`, `src/overrides/`: `shelfmark_overrides` library: the saved-edits JSON file (nlohmann/json, linked PRIVATE), and `applyOverrides` / `revertOverride` (pure, no file I/O)
-- `src/cli/main.cpp` (parsing, read-only commands), `src/cli/edit.cpp` (set-name, set-sortas, apply, list-overrides, remove): the `steam-shelfmark` CLI
+- `src/cli/main.cpp` (the `kCommands` table drives parsing, argument checks and help; read-only commands), `src/cli/edit.cpp` (set-name, set-sortas, apply, list-overrides, remove): the `steam-shelfmark` CLI
 - `docs/manual-test-set-*.md`: manual tests against the real Steam (BG3, 1086940)
 - `tests/`: synthetic files only, built in code (`fixtures.hpp`); shared helpers in `check.hpp`; `cli_test.sh` runs the real binary on `make_fixture` output with HOME in a temp dir
 - `macos/`: SwiftUI app (later)
@@ -28,6 +28,7 @@ CI: `.github/workflows/ci.yml` (macOS; Release and Debug+sanitizers) on every pu
 - Never write Steam's file while Steam is running (process `steam_osx`). Back up with a timestamp, write a temp file in the same dir, re-parse it, then rename.
 - Dependencies: only nlohmann/json, and only in `shelfmark_overrides`. The `appinfo` core stays dependency-free. One commit per reviewable step; each step builds and passes ctest.
 - Write order: set/apply save overrides.json first, then appinfo.vdf; remove writes appinfo.vdf first. A failure in between then leaves the saved edits describing at least what's in appinfo.vdf.
+- CLI exit status: 0 ok, 1 error, 2 wrong usage (`UsageError`). New commands go into `kCommands`; `cli_test.sh` checks each has a help page.
 - License GPL-3.0-or-later; every source file starts with `// SPDX-License-Identifier: GPL-3.0-or-later`.
 - Stage files by name after `git status`; never `git add -A` (a real appinfo.vdf got committed that way once). `*.vdf` is gitignored.
 - No Claude attribution (Co-Authored-By etc.) in commits or PRs.

@@ -23,6 +23,7 @@ check() {  # check <description> <command...>: command must succeed
   if ! "$@" >/dev/null 2>&1; then echo "FAIL: $desc"; fails=$((fails + 1)); fi
 }
 has() { printf '%s' "$1" | grep -F -q -- "$2"; }
+code() { "$@" >/dev/null 2>&1 && echo 0 || echo $?; }  # exit status of a command
 
 for version in 27 28 29; do
   rm -rf "$T/edits" "$T"/appinfo.vdf*
@@ -84,6 +85,35 @@ check "bad overrides file names the problem" has "$out" 'overrides.json: /apps/7
 check "bad overrides file left alone" grep -F -q nmae "$OV"
 out=$("$BIN" apply --bogus 2>&1 || true)
 check "unknown option rejected" has "$out" "unknown option --bogus"
+
+# Usage errors: exit 2 with a specific message; help and version: exit 0.
+check "--version" has "$("$BIN" --version)" "steam-shelfmark "
+check "help exits 0" test "$(code "$BIN" --help)" -eq 0
+check "help <command>" has "$("$BIN" help set-name)" "usage: steam-shelfmark set-name <appid> <name> [--dry-run]"
+check "<command> --help" has "$("$BIN" remove --help)" "--name|--sortas"
+check "no arguments exits 2" test "$(code "$BIN")" -eq 2
+usage() {  # usage <expected message> <args...>: exit 2 and the message on stderr
+  msg=$1; shift
+  out=$("$BIN" -f "$VDF" --overrides "$OV" "$@" 2>&1 >/dev/null) && return 1
+  [ "$(code "$BIN" -f "$VDF" --overrides "$OV" "$@")" -eq 2 ] && has "$out" "$msg"
+}
+check "too many args" usage "list-overrides takes no arguments" list-overrides extra
+check "too few args" usage "set-name needs <appid> <name>" set-name 70
+check "unquoted name" usage "quote names with spaces" set-name 70 Half Life
+check "unknown command" usage "did you mean 'list'?" lsit
+check "option not for command" usage "info doesn't take --dry-run" info --dry-run
+check "both field flags" usage "not both" remove 70 --name --sortas
+check "missing option value" usage "-f needs a path" info -f
+check "runtime error exits 1" test "$(code "$BIN" -f "$VDF" --overrides "$OV" name 4242)" -eq 1
+"$FIXTURE" "$VDF" 29
+rm -f "$OV"
+run set-name 70 -- "-Half-Life-" >/dev/null
+check "-- allows a name starting with -" test "$(run name 70)" = "-Half-Life-"
+
+# Every command in the help also has its own help page.
+for cmd in $("$BIN" --help | sed -n 's/^  \([a-z][a-z-]*\) .*/\1/p'); do
+  check "help $cmd" test "$(code "$BIN" help "$cmd")" -eq 0
+done
 
 # The defaults resolved into the temp HOME, never a real one.
 out=$("$BIN" --help 2>&1 || true)

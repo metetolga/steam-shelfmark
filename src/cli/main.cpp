@@ -1,59 +1,39 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // steam-shelfmark — rename games in Steam's appinfo.vdf and keep them renamed.
+// The command table below drives parsing, argument checks and help.
 // Commands that write live in edit.cpp and go through safeReplace/atomicWrite.
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
 #include <iostream>
 #include <optional>
+#include <span>
+#include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "appinfo/appinfo.hpp"
 #include "edit.hpp"
 #include "shelfmark/io.hpp"
 
+#ifndef SHELFMARK_VERSION
+#define SHELFMARK_VERSION "dev"
+#endif
+
 namespace fs = std::filesystem;
 using namespace appinfo;
 
 namespace {
 
-void usage() {
-  std::cerr <<
-      R"(usage: steam-shelfmark <command> [args] [options]
+constexpr int kExitOk = 0, kExitError = 1, kExitUsage = 2;
 
-Renaming (refused while Steam is running; appinfo.vdf is backed up before each write):
-  set-name <appid> <name>      save and apply a new display name
-  set-sortas <appid> <text>    save and apply the text the library sorts by
-  apply                        re-apply every saved edit (after Steam overwrote them)
-  list-overrides               saved edits and whether appinfo.vdf has them now
-  remove <appid> [--name|--sortas]
-                               restore the original and forget the saved edit
-                               (both fields unless one is given)
-
-Inspecting:
-  info                 format version, app count, string table size
-  list [filter]        app IDs and names (case-insensitive filter)
-  name <appid>         print one app's name
-  dump <appid>         print one app's metadata as text VDF
-  header <appid>       an entry's header fields and stored vs recomputed hashes
-  verify               recompute each entry's text and binary hash, compare to stored
-  hashtext <appid>     the exact text whose SHA-1 is the entry's text hash
-  roundtrip [--out F]  parse + re-encode, confirm output is byte-identical
-
-Options:
-  --dry-run            show what would change, write nothing
-  -f, --file <path>    appinfo.vdf to use (default below)
-  --overrides <path>   saved edits file (default below)
-
-appinfo.vdf: )" << defaultAppInfoPath().string() << R"(
-saved edits: )";
-  try {
-    std::cerr << shelfmark::defaultOverridesPath().string() << "\n";
-  } catch (const std::exception&) {
-    std::cerr << "(HOME not set; use --overrides)\n";
-  }
-}
+// Wrong command line: exit 2. `command` (if known) points the hint at its help.
+struct UsageError : std::runtime_error {
+  explicit UsageError(const std::string& what, std::string command = {})
+      : std::runtime_error(what), command(std::move(command)) {}
+  std::string command;
+};
 
 std::string lower(std::string s) {
   std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return std::tolower(c); });
@@ -159,83 +139,295 @@ int cmdRoundtrip(const std::vector<std::uint8_t>& original, const AppInfoFile& f
   return 1;
 }
 
+
+// ---------------------------------------------------------------------------
+// Command table
+
+struct Args {
+  std::vector<std::string> pos;  // positional arguments after the command name
+  bool dryRun = false, name = false, sortas = false;
+  std::optional<fs::path> out;
+  fs::path appinfoPath = defaultAppInfoPath();
+  std::optional<fs::path> overridesPath;
+};
+
+struct Invocation {
+  const Args& args;
+  const std::vector<std::uint8_t>& bytes;
+  const AppInfoFile& file;
+  const cli::Context& ctx;
+};
+
+enum class Section { Rename, Inspect, Diagnostics };
+enum Option : unsigned { kDryRun = 1, kFields = 2, kOut = 4 };
+
+struct Command {
+  std::string_view name;
+  std::string_view args;  // synopsis of the positional arguments
+  std::size_t minArgs, maxArgs;
+  unsigned options;
+  Section section;
+  std::string_view summary;
+  std::string_view details;
+  int (*run)(const Invocation&);
+};
+
+std::uint32_t appIdArg(const Invocation& in) { return parseAppId(in.args.pos.at(0)); }
+
+const Command kCommands[] = {
+    {"set-name", "<appid> <name>", 2, 2, kDryRun, Section::Rename,
+     "save and apply a new display name",
+     "Saves the name to the saved-edits file, then writes it into appinfo.vdf.\n"
+     "The first time, the name Steam had is recorded so `remove` can restore it.\n"
+     "A name starting with '-' needs `--` before it: set-name 70 -- \"-Half-Life-\"",
+     [](const Invocation& in) { return cli::cmdSet(in.ctx, appIdArg(in), cli::Field::Name, in.args.pos[1]); }},
+    {"set-sortas", "<appid> <text>", 2, 2, kDryRun, Section::Rename,
+     "save and apply the text the library sorts by",
+     "Like set-name, for the sort key: the library sorts the app by <text> but\n"
+     "still shows its name. \"ZZZ ...\" moves it to the end of the list.",
+     [](const Invocation& in) { return cli::cmdSet(in.ctx, appIdArg(in), cli::Field::SortAs, in.args.pos[1]); }},
+    {"apply", "", 0, 0, kDryRun, Section::Rename,
+     "re-apply every saved edit (after Steam overwrote them)",
+     "Writes every saved edit into appinfo.vdf in one go. Steam replaces an app's\n"
+     "data when Valve updates it; run this after that happens. Apps already\n"
+     "edited are left alone. Exits 1 if any app could not be edited.",
+     [](const Invocation& in) { return cli::cmdApply(in.ctx); }},
+    {"list-overrides", "", 0, 0, 0, Section::Rename,
+     "saved edits and whether appinfo.vdf has them now",
+     "Shows each saved edit, the original it replaced, and its status:\n"
+     "active, overwritten by Steam (run apply), or not in appinfo.vdf.",
+     [](const Invocation& in) { return cli::cmdListOverrides(in.ctx); }},
+    {"remove", "<appid>", 1, 1, kDryRun | kFields, Section::Rename,
+     "restore the original and forget the saved edit",
+     "Puts the recorded original back into appinfo.vdf (only where the file\n"
+     "still has our value) and deletes the saved edit. --name or --sortas\n"
+     "limits it to one field; the default is both.",
+     [](const Invocation& in) {
+       shelfmark::RevertFields f{.name = in.args.name, .sortas = in.args.sortas};
+       if (!f.name && !f.sortas) f = {.name = true, .sortas = true};
+       return cli::cmdRemove(in.ctx, appIdArg(in), f);
+     }},
+    {"list", "[filter]", 0, 1, 0, Section::Inspect,
+     "app IDs and names (case-insensitive filter)", "",
+     [](const Invocation& in) {
+       return cmdList(in.file, in.args.pos.empty() ? std::nullopt : std::optional(in.args.pos[0]));
+     }},
+    {"name", "<appid>", 1, 1, 0, Section::Inspect, "print one app's name", "",
+     [](const Invocation& in) {
+       const std::string* n = requireApp(in.file, appIdArg(in)).name();
+       std::cout << (n ? *n : "<no name>") << "\n";
+       return kExitOk;
+     }},
+    {"dump", "<appid>", 1, 1, 0, Section::Inspect, "print one app's metadata as text", "",
+     [](const Invocation& in) {
+       std::cout << kvToText(requireApp(in.file, appIdArg(in)).data);
+       return kExitOk;
+     }},
+    {"info", "", 0, 0, 0, Section::Inspect, "format version, app count, string table size", "",
+     [](const Invocation& in) { return cmdInfo(in.file, in.args.appinfoPath); }},
+    {"header", "<appid>", 1, 1, 0, Section::Diagnostics,
+     "an entry's header fields and stored vs recomputed hashes", "",
+     [](const Invocation& in) { return cmdHeader(in.file, requireApp(in.file, appIdArg(in))); }},
+    {"verify", "", 0, 0, 0, Section::Diagnostics,
+     "recompute every entry's hashes and compare them to the stored ones",
+     "Fails if a binary hash doesn't match. Text hashes are informational:\n"
+     "Steam's own ones often can't be reproduced.",
+     [](const Invocation& in) { return cmdVerify(in.file); }},
+    {"hashtext", "<appid>", 1, 1, 0, Section::Diagnostics,
+     "the exact text whose SHA-1 is the entry's text hash", "",
+     [](const Invocation& in) {
+       std::cout << textVdfForHash(requireApp(in.file, appIdArg(in)).data);
+       return kExitOk;
+     }},
+    {"roundtrip", "", 0, 0, kOut, Section::Diagnostics,
+     "parse and re-encode the file; check it comes out byte-identical",
+     "--out <file> also writes the re-encoded file (never Steam's own).",
+     [](const Invocation& in) { return cmdRoundtrip(in.bytes, in.file, in.args.out); }},
+};
+
+const Command* findCommand(std::string_view name) {
+  for (const auto& c : kCommands)
+    if (c.name == name) return &c;
+  return nullptr;
+}
+
+std::string synopsis(const Command& c) {
+  std::string s = "steam-shelfmark " + std::string(c.name);
+  if (!c.args.empty()) s += " " + std::string(c.args);
+  if (c.options & kFields) s += " [--name|--sortas]";
+  if (c.options & kOut) s += " [--out <file>]";
+  if (c.options & kDryRun) s += " [--dry-run]";
+  return s;
+}
+
+std::size_t editDistance(std::string_view a, std::string_view b) {
+  std::vector<std::size_t> row(b.size() + 1);
+  for (std::size_t j = 0; j <= b.size(); ++j) row[j] = j;
+  for (std::size_t i = 1; i <= a.size(); ++i) {
+    std::size_t diag = row[0];
+    row[0] = i;
+    for (std::size_t j = 1; j <= b.size(); ++j) {
+      const std::size_t up = row[j];
+      row[j] = std::min({row[j] + 1, row[j - 1] + 1, diag + (a[i - 1] != b[j - 1])});
+      diag = up;
+    }
+  }
+  return row[b.size()];
+}
+
+std::string paths() {
+  std::string s = "appinfo.vdf: " + defaultAppInfoPath().string() + "\nsaved edits: ";
+  try {
+    s += shelfmark::defaultOverridesPath().string();
+  } catch (const std::exception&) {
+    s += "(HOME not set; use --overrides)";
+  }
+  return s + "\n";
+}
+
+void printHelp(std::ostream& out) {
+  out << "steam-shelfmark " SHELFMARK_VERSION " - rename games in your Steam library (macOS)\n\n"
+      << "usage: steam-shelfmark <command> [arguments] [options]\n";
+  const std::pair<Section, const char*> sections[] = {
+      {Section::Rename, "Renaming (quit Steam first; appinfo.vdf is backed up before each write)"},
+      {Section::Inspect, "Inspecting"},
+      {Section::Diagnostics, "Diagnostics"}};
+  auto left = [](const Command& c) { return std::string(c.name) + (c.args.empty() ? "" : " " + std::string(c.args)); };
+  std::size_t width = 0;
+  for (const auto& c : kCommands) width = std::max(width, left(c).size());
+  for (const auto& [section, title] : sections) {
+    out << "\n" << title << ":\n";
+    for (const auto& c : kCommands)
+      if (c.section == section) out << "  " << left(c) << std::string(width + 2 - left(c).size(), ' ') << c.summary << "\n";
+  }
+  out << "\nOptions:\n"
+         "  --dry-run                  show what would change, write nothing\n"
+         "  --name, --sortas           remove: only this field\n"
+         "  -f, --file <path>          appinfo.vdf to use\n"
+         "  --overrides <path>         saved-edits file to use\n"
+         "  -h, --help                 help (also: help <command>)\n"
+         "  --version                  print the version\n"
+         "\nExit status: 0 ok, 1 error, 2 wrong usage.\n\n"
+      << paths();
+}
+
+void printCommandHelp(const Command& c) {
+  std::string summary(c.summary);
+  summary[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(summary[0])));
+  std::cout << "usage: " << synopsis(c) << "\n\n" << summary << ".\n";
+  if (!c.details.empty()) std::cout << "\n" << c.details << "\n";
+  std::cout << "\nCommon options: -f <appinfo.vdf>, --overrides <saved-edits file>\n";
+}
+
+// Throws UsageError if `args` doesn't fit command `c`.
+void checkArgs(const Command& c, const Args& args) {
+  const std::string name(c.name);
+  const std::size_t n = args.pos.size();
+  if (n < c.minArgs) throw UsageError(name + " needs " + std::string(c.args));
+  if (n > c.maxArgs)
+    throw UsageError(c.maxArgs == 0 ? name + " takes no arguments"
+                                    : name + " takes only " + std::string(c.args) + ", got " + std::to_string(n) +
+                                          " arguments (quote names with spaces)");
+  auto reject = [&](bool given, unsigned option, const char* flag) {
+    if (given && !(c.options & option)) throw UsageError(name + " doesn't take " + flag);
+  };
+  reject(args.dryRun, kDryRun, "--dry-run");
+  reject(args.name || args.sortas, kFields, args.name ? "--name" : "--sortas");
+  reject(args.out.has_value(), kOut, "--out");
+  if (args.name && args.sortas) throw UsageError("give --name or --sortas, not both (no flag means both)");
+}
+
+int run(std::span<char*> argv) {
+  std::vector<std::string> raw(argv.begin(), argv.end());
+  if (raw.empty()) {
+    printHelp(std::cerr);
+    return kExitUsage;
+  }
+
+  Args args;
+  std::optional<std::string> command;
+  bool help = false, version = false, endOfOptions = false;
+  for (std::size_t i = 0; i < raw.size(); ++i) {
+    const std::string& a = raw[i];
+    auto value = [&](const char* what) -> std::string {
+      if (i + 1 >= raw.size()) throw UsageError(a + " needs " + what);
+      return raw[++i];
+    };
+    if (endOfOptions || a == "-" || !a.starts_with("-")) {
+      if (!command) command = a;
+      else args.pos.push_back(a);
+    } else if (a == "--") endOfOptions = true;
+    else if (a == "-f" || a == "--file") args.appinfoPath = value("a path to appinfo.vdf");
+    else if (a == "--overrides") args.overridesPath = value("a path to the saved-edits file");
+    else if (a == "--out") args.out = value("a path");
+    else if (a == "--dry-run") args.dryRun = true;
+    else if (a == "--name") args.name = true;
+    else if (a == "--sortas") args.sortas = true;
+    else if (a == "-h" || a == "--help") help = true;
+    else if (a == "--version") version = true;
+    else throw UsageError("unknown option " + a);
+  }
+
+  if (version || command == "version") {
+    std::cout << "steam-shelfmark " SHELFMARK_VERSION "\n";
+    return kExitOk;
+  }
+  if (command == "help") {
+    if (args.pos.empty()) {
+      printHelp(std::cout);
+      return kExitOk;
+    }
+    command = args.pos[0];
+    help = true;
+  }
+  if (!command) {
+    if (help) {
+      printHelp(std::cout);
+      return kExitOk;
+    }
+    throw UsageError("no command given");
+  }
+
+  const Command* c = findCommand(*command);
+  if (!c) {
+    std::string msg = "unknown command '" + *command + "'";
+    const Command* best = nullptr;
+    std::size_t bestDist = 3;  // suggest only close matches
+    for (const auto& cand : kCommands)
+      if (const auto d = editDistance(*command, cand.name); d < bestDist) best = &cand, bestDist = d;
+    if (best) msg += "; did you mean '" + std::string(best->name) + "'?";
+    throw UsageError(msg);
+  }
+  if (help) {
+    printCommandHelp(*c);
+    return kExitOk;
+  }
+  try {
+    checkArgs(*c, args);
+  } catch (const UsageError& e) {
+    throw UsageError(std::string(e.what()) + "\nusage: " + synopsis(*c), std::string(c->name));
+  }
+
+  const auto bytes = readFile(args.appinfoPath);
+  const auto file = AppInfoFile::parse(bytes);
+  const cli::Context ctx{.appinfoPath = args.appinfoPath,
+                         .overridesPath = args.overridesPath ? *args.overridesPath : shelfmark::defaultOverridesPath(),
+                         .file = file,
+                         .dryRun = args.dryRun};
+  return c->run({.args = args, .bytes = bytes, .file = file, .ctx = ctx});
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
-  std::vector<std::string> args(argv + 1, argv + argc);
-  if (args.empty() || args[0] == "-h" || args[0] == "--help") {
-    usage();
-    return args.empty() ? 2 : 0;
-  }
-
-  fs::path path = defaultAppInfoPath();
-  std::optional<fs::path> overridesPath;
-  std::optional<fs::path> outPath;
-  bool dryRun = false;
-  shelfmark::RevertFields fields{.name = false, .sortas = false};
-  std::vector<std::string> pos;
-  for (std::size_t i = 0; i < args.size(); ++i) {
-    const std::string& a = args[i];
-    const bool hasValue = i + 1 < args.size();
-    if ((a == "-f" || a == "--file") && hasValue)
-      path = args[++i];
-    else if (a == "--overrides" && hasValue)
-      overridesPath = args[++i];
-    else if (a == "--out" && hasValue)
-      outPath = args[++i];
-    else if (a == "--dry-run")
-      dryRun = true;
-    else if (a == "--name")
-      fields.name = true;
-    else if (a == "--sortas")
-      fields.sortas = true;
-    else if (a.starts_with("-") && a.size() > 1 && pos.size() < 2) {
-      std::cerr << "error: unknown option " << a << "\n";
-      return 2;
-    } else
-      pos.push_back(a);
-  }
-  if (!fields.name && !fields.sortas) fields = {.name = true, .sortas = true};
-
   try {
-    const std::string cmd = pos.at(0);
-    const auto bytes = readFile(path);
-    const auto file = AppInfoFile::parse(bytes);
-    const cli::Context ctx{.appinfoPath = path,
-                           .overridesPath = overridesPath ? *overridesPath : shelfmark::defaultOverridesPath(),
-                           .file = file,
-                           .dryRun = dryRun};
-
-    if (cmd == "info") return cmdInfo(file, path);
-    if (cmd == "list") return cmdList(file, pos.size() > 1 ? std::optional(pos[1]) : std::nullopt);
-    if (cmd == "verify") return cmdVerify(file);
-    if (cmd == "roundtrip") return cmdRoundtrip(bytes, file, outPath);
-    if (cmd == "set-name" && pos.size() == 3)
-      return cli::cmdSet(ctx, parseAppId(pos[1]), cli::Field::Name, pos[2]);
-    if (cmd == "set-sortas" && pos.size() == 3)
-      return cli::cmdSet(ctx, parseAppId(pos[1]), cli::Field::SortAs, pos[2]);
-    if (cmd == "apply" && pos.size() == 1) return cli::cmdApply(ctx);
-    if (cmd == "list-overrides" && pos.size() == 1) return cli::cmdListOverrides(ctx);
-    if (cmd == "remove" && pos.size() == 2) return cli::cmdRemove(ctx, parseAppId(pos[1]), fields);
-    if (cmd == "header" && pos.size() > 1) return cmdHeader(file, requireApp(file, parseAppId(pos[1])));
-    if (cmd == "hashtext" && pos.size() > 1) {
-      std::cout << textVdfForHash(requireApp(file, parseAppId(pos[1])).data);
-      return 0;
-    }
-    if ((cmd == "name" || cmd == "dump") && pos.size() > 1) {
-      const auto& e = requireApp(file, parseAppId(pos[1]));
-      if (cmd == "name") {
-        const std::string* n = e.name();
-        std::cout << (n ? *n : "<no name>") << "\n";
-      } else {
-        std::cout << kvToText(e.data);
-      }
-      return 0;
-    }
-    usage();
-    return 2;
-  } catch (const std::exception& ex) {
-    std::cerr << "error: " << ex.what() << "\n";
-    return 1;
+    return run({argv + 1, static_cast<std::size_t>(argc - 1)});
+  } catch (const UsageError& e) {
+    std::cerr << "error: " << e.what() << "\n"
+              << (e.command.empty() ? "see: steam-shelfmark --help" : "see: steam-shelfmark help " + e.command) << "\n";
+    return kExitUsage;
+  } catch (const std::exception& e) {
+    std::cerr << "error: " << e.what() << "\n";
+    return kExitError;
   }
 }
