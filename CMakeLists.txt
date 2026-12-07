@@ -9,6 +9,13 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Debug)
 endif()
 
+# AddressSanitizer + UndefinedBehaviorSanitizer for every target (used in CI).
+option(SHELFMARK_SANITIZE "Build with -fsanitize=address,undefined" OFF)
+if(SHELFMARK_SANITIZE)
+  add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all)
+  add_link_options(-fsanitize=address,undefined)
+endif()
+
 # --- Core library: no platform code except the default Steam path -----------
 add_library(appinfo
   src/core/appinfo.cpp

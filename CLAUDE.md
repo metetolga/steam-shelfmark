@@ -9,7 +9,10 @@ Needs nlohmann/json (`brew install nlohmann-json`); it's the only dependency.
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
 cmake --build build
 ctest --test-dir build --output-on-failure
+# with ASan + UBSan, as in CI:
+cmake -S . -B build-asan -DSHELFMARK_SANITIZE=ON && cmake --build build-asan && ctest --test-dir build-asan
 ```
+CI: `.github/workflows/ci.yml` (macOS; Release and Debug+sanitizers) on every push to main and every PR.
 
 ## Layout
 - `include/appinfo/`, `src/core/`: C++20 core library `appinfo` (no platform code except `defaultAppInfoPath`)
