@@ -1,5 +1,8 @@
 # Manual test: `set-name` on Baldur's Gate 3 (app 1086940)
 
+> Since milestone 3, `set-name` and `set-sortas` also save the edit to
+> `~/Library/Application Support/steam-shelfmark/overrides.json`; undo with `remove`.
+
 What this answers: does Steam accept a renamed entry whose text hash we recomputed
 (option 1), or does it throw the edit away and download the data again?
 
@@ -73,7 +76,7 @@ Start Steam again, open BG3's store page and game page (this may make Steam refr
 ## 7. Restore
 With Steam quit:
 ```sh
-$B set-name 1086940 "Baldur's Gate 3"
+$B remove 1086940 --name     # restores the recorded original and forgets the saved edit
 # or, to get back the exact bytes:
 cp ~/appinfo.vdf.manual-baseline "$F"
 ```

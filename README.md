@@ -29,28 +29,36 @@ ctest --test-dir build
 
 ## Use
 
+Quit Steam first: Steam rewrites appinfo.vdf when it quits, so anything written
+while it runs is lost. The tool refuses to write while Steam is running.
+
 ```sh
-./build/steam-shelfmark info
-./build/steam-shelfmark list "tomb raider"
-./build/steam-shelfmark dump 2478970
-./build/steam-shelfmark verify        # do the stored binary hashes match SHA-1 of each blob?
-./build/steam-shelfmark roundtrip     # parse + re-encode your real file, compare bytes
-./build/steam-shelfmark header 1086940
-./build/steam-shelfmark set-name 1086940 "Baldur's Gate 3 (custom)" --dry-run
-./build/steam-shelfmark set-name 1086940 "Baldur's Gate 3 (custom)"
-./build/steam-shelfmark set-sortas 1086940 "AAA Baldur's Gate 3"
-./build/steam-shelfmark set-sortas 1086940 --remove
+B=./build/steam-shelfmark
+$B list "baldur"                                  # find the app id
+$B set-name 1086940 "Baldur's Gate 3 (custom)"    # saved, then applied
+$B set-sortas 1086940 "ZZZ Baldur's Gate 3"       # sort order, name unchanged
+$B list-overrides                                 # saved edits; are they still in effect?
+$B apply                                          # put them back after Steam overwrote them
+$B remove 1086940 --sortas                        # restore the original, forget the edit
+$B remove 1086940                                 # ...or both fields
 ```
 
-`set-name` and `set-sortas` refuse while Steam is running, writes a timestamped backup next to
-the file, writes a temp file, re-parses and checks it, then renames it into place.
-Both have been checked against a real Steam on macOS (see `docs/manual-test-set-*.md`).
+Every write command takes `--dry-run`. Edits are saved in
+`~/Library/Application Support/steam-shelfmark/overrides.json` (`--overrides` to
+use another file); `-f` picks another appinfo.vdf.
+
+Before each write appinfo.vdf is backed up next to itself
+(`appinfo.vdf.bak-YYYYmmdd-HHMMSS`), the new file is written to a temp file,
+read back and checked, then renamed into place.
+
+Inspecting: `info`, `dump <appid>`, `header <appid>`, `verify`, `roundtrip`.
 
 ## Roadmap
 
 1. **Parser + round-trip**: confirmed on a real v29 file.
 2. **Rename**: `set-name` and `set-sortas`, both checked in Steam.
-3. **Overrides file** ← next.
-   JSON of `appid → {name, sortas}`, plus `apply` to reapply everything.
-4. **macOS app**: SwiftUI table + search, "quit Steam → patch → relaunch" button,
+3. **Saved edits** ← you are here: `overrides.json`, `apply`, `list-overrides`, `remove`
+   (manual test: `docs/manual-test-apply.md`).
+4. **CLI polish + Homebrew formula**.
+5. **macOS app**: SwiftUI table + search, "quit Steam → patch → relaunch" button,
    calling the core through Swift/C++ interop.

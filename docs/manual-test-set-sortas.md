@@ -1,5 +1,8 @@
 # Manual test: `set-sortas` on Baldur's Gate 3 (app 1086940)
 
+> Since milestone 3, `set-name` and `set-sortas` also save the edit to
+> `~/Library/Application Support/steam-shelfmark/overrides.json`; undo with `remove`.
+
 What this answers:
 1. Does Steam accept a key we **added to the string table**? Your file has no `sortas`
    anywhere, so the first `set-sortas` appends it (1646 → 1647 keys).
@@ -68,7 +71,7 @@ Start Steam once more, check the sort order again, quit, and run step 4 again.
 ## 6. Restore
 With Steam quit:
 ```sh
-$B set-sortas 1086940 --remove
+$B remove 1086940 --sortas   # restores the original (no sortas) and forgets the saved edit
 # the "sortas" key stays in the string table; that's harmless.
 # To get back the exact original bytes instead:
 cp ~/appinfo.vdf.sortas-baseline "$F"
