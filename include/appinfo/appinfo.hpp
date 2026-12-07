@@ -1,0 +1,78 @@
+// Reader/writer for Steam's appcache/appinfo.vdf.
+//
+// Layout (all little-endian):
+//   u32 magic            0x07564427 (v27) / 0x07564428 (v28) / 0x07564429 (v29)
+//   u32 universe
+//   i64 stringTableOffset                      (v29+ only)
+//   repeated entries until an appId of 0:
+//     u32 appId
+//     u32 size           bytes after this field, up to the end of the entry
+//     u32 infoState
+//     u32 lastUpdated
+//     u64 picsToken
+//     u8[20] textHash    SHA-1 of the text-VDF form
+//     u32 changeNumber
+//     u8[20] binaryHash  SHA-1 of the binary KV blob     (v28+ only)
+//     KV blob            binary KeyValues, see kv.hpp
+//   u32 0                end marker
+//   string table         u32 count + NUL-terminated strings (v29+ only)
+#pragma once
+
+#include <cstdint>
+#include <filesystem>
+#include <span>
+#include <string>
+#include <vector>
+
+#include "appinfo/kv.hpp"
+#include "appinfo/sha1.hpp"
+
+namespace appinfo {
+
+inline constexpr std::uint32_t kMagicV27 = 0x07564427;
+inline constexpr std::uint32_t kMagicV28 = 0x07564428;
+inline constexpr std::uint32_t kMagicV29 = 0x07564429;
+
+struct AppEntry {
+  std::uint32_t appId = 0;
+  std::uint32_t infoState = 0;
+  std::uint32_t lastUpdated = 0;
+  std::uint64_t picsToken = 0;
+  Sha1Digest textHash{};
+  std::uint32_t changeNumber = 0;
+  Sha1Digest binaryHash{};  // meaningful for v28+
+
+  std::vector<std::uint8_t> rawBlob;  // KV bytes exactly as read (for hash checks)
+  KvNode data;                        // parsed tree; this is what gets written back
+
+  const std::string* name() const;  // appinfo/common/name, if present
+};
+
+struct AppInfoFile {
+  int version = 0;  // 27, 28 or 29
+  std::uint32_t universe = 0;
+  std::vector<AppEntry> apps;
+  std::vector<std::string> stringTable;  // v29+
+
+  bool hasBinaryHash() const { return version >= 28; }
+  bool hasStringTable() const { return version >= 29; }
+
+  static AppInfoFile parse(std::span<const std::uint8_t> bytes);
+  static AppInfoFile load(const std::filesystem::path& path);
+
+  // Re-encodes every entry from `data`; sizes and the string-table offset are
+  // recomputed, hashes are written as stored (recomputing them comes with editing).
+  std::vector<std::uint8_t> serialize() const;
+
+  AppEntry* find(std::uint32_t appId);
+  const AppEntry* find(std::uint32_t appId) const;
+};
+
+std::vector<std::uint8_t> readFile(const std::filesystem::path& path);
+void writeFile(const std::filesystem::path& path, std::span<const std::uint8_t> bytes);
+
+// Where Steam keeps appinfo.vdf on this platform (first existing candidate,
+// or the primary guess if none exist).
+std::filesystem::path defaultAppInfoPath();
+
+}  // namespace appinfo

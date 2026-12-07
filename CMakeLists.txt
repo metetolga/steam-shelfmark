@@ -1,0 +1,35 @@
+cmake_minimum_required(VERSION 3.20)
+project(retitle VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE Debug)
+endif()
+
+# --- Core library: no platform code except the default Steam path -----------
+add_library(appinfo
+  src/core/appinfo.cpp
+  src/core/kv.cpp
+  src/core/sha1.cpp
+)
+target_include_directories(appinfo
+  PUBLIC  ${CMAKE_CURRENT_SOURCE_DIR}/include
+  PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/core
+)
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+  target_compile_options(appinfo PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+# --- CLI ---------------------------------------------------------------------
+add_executable(retitle src/cli/main.cpp)
+target_link_libraries(retitle PRIVATE appinfo)
+
+# --- Tests -------------------------------------------------------------------
+enable_testing()
+add_executable(appinfo_tests tests/roundtrip_test.cpp)
+target_link_libraries(appinfo_tests PRIVATE appinfo)
+target_include_directories(appinfo_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/core)
+add_test(NAME appinfo_tests COMMAND appinfo_tests)
