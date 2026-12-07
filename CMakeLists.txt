@@ -59,12 +59,19 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
   target_compile_options(shelfmark_overrides PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
+# --- Session: the library API front ends use (CLI, macOS app) ---------------
+add_library(shelfmark_session src/session/session.cpp)
+target_link_libraries(shelfmark_session PUBLIC shelfmark_io shelfmark_overrides)
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+  target_compile_options(shelfmark_session PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
 # --- CLI ---------------------------------------------------------------------
 add_executable(steam-shelfmark
   src/cli/main.cpp
   src/cli/edit.cpp
 )
-target_link_libraries(steam-shelfmark PRIVATE shelfmark_io shelfmark_overrides)
+target_link_libraries(steam-shelfmark PRIVATE shelfmark_session)
 target_compile_definitions(steam-shelfmark PRIVATE SHELFMARK_VERSION="${PROJECT_VERSION}")
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
   target_compile_options(steam-shelfmark PRIVATE -Wall -Wextra -Wpedantic)
@@ -91,6 +98,11 @@ add_executable(apply_tests tests/apply_test.cpp)
 target_link_libraries(apply_tests PRIVATE shelfmark_overrides)
 target_include_directories(apply_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/core)
 add_test(NAME apply_tests COMMAND apply_tests)
+
+add_executable(session_tests tests/session_test.cpp)
+target_link_libraries(session_tests PRIVATE shelfmark_session)
+target_include_directories(session_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/core)
+add_test(NAME session_tests COMMAND session_tests)
 
 # End to end: the real binary on generated files, with HOME in a temp dir.
 add_executable(make_fixture tests/make_fixture.cpp)

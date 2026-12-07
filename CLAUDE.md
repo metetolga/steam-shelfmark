@@ -18,6 +18,7 @@ CI: `.github/workflows/ci.yml` (macOS; Release and Debug+sanitizers) on every pu
 - `include/appinfo/`, `src/core/`: C++20 core library `appinfo` (no platform code except `defaultAppInfoPath`)
 - `include/shelfmark/io.hpp`, `src/io/`: `shelfmark_io` library: Steam process check (macOS libproc) and `safeReplace` (backup, temp file, validate, rename)
 - `include/shelfmark/{overrides,apply}.hpp`, `src/overrides/`: `shelfmark_overrides` library: the saved-edits JSON file (nlohmann/json, linked PRIVATE), and `applyOverrides` / `revertOverride` (pure, no file I/O)
+- `include/shelfmark/session.hpp`, `src/session/`: `shelfmark_session`, the library API front ends use (CLI now, the macOS app later): `Session` loads appinfo.vdf, and set/apply/remove/list return result structs. Every public function is `noexcept` and reports a `Status` (Swift can't catch C++ exceptions); no method Swift needs may return a reference into the object (Swift doesn't import those).
 - `src/cli/main.cpp` (the `kCommands` table drives parsing, argument checks and help; read-only commands), `src/cli/edit.cpp` (set-name, set-sortas, apply, list-overrides, remove): the `steam-shelfmark` CLI
 - `man/steam-shelfmark.1`: the man page (mdoc, hand-written; `mandoc -Tlint` must be clean). `cli_test.sh` checks it documents every command, so a new command needs an `.It Cm` entry.
 - `docs/manual-test-set-*.md`: manual tests against the real Steam (BG3, 1086940)
@@ -34,8 +35,10 @@ CI: `.github/workflows/ci.yml` (macOS; Release and Debug+sanitizers) on every pu
 - License GPL-3.0-or-later; every source file starts with `// SPDX-License-Identifier: GPL-3.0-or-later`.
 - Stage files by name after `git status`; never `git add -A` (a real appinfo.vdf got committed that way once). `*.vdf` is gitignored.
 - No Claude attribution (Co-Authored-By etc.) in commits or PRs.
-- Everything user-facing is named `steam-shelfmark`: CMake project, CLI binary, app, and the
+- Everything user-facing is named `steam-shelfmark`: CMake project, CLI binary, and the
   data folder `~/Library/Application Support/steam-shelfmark/`. Internal namespace: `shelfmark`.
+- The macOS app's display name is **Shelfmark** (no "Steam" in the app name: trademark). Bundle id `io.github.metetolga.steam-shelfmark`.
+- Versioning: each milestone-5 step ends with a version bump (0.1.1 library API, 0.1.2 locking, 0.2.0 pending edits, 0.3.0 installed filter, 0.4.0 apply on Steam quit, 0.5.0 app, 0.6.0 app build). Bumping isn't releasing; tags/formula/app downloads only when the user says so.
 
 ## Confirmed format facts (from the real file)
 Only list facts checked against a real `appinfo.vdf` (checked 2026-12-07, Steam build 1794536281, macOS arm64).

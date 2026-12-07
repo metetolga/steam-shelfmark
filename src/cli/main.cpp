@@ -143,7 +143,7 @@ struct Invocation {
   const Args& args;
   const std::vector<std::uint8_t>& bytes;
   const AppInfoFile& file;
-  const cli::Context& ctx;
+  cli::Context& ctx;  // the session changes as commands write
 };
 
 enum class Section { Rename, Inspect, Diagnostics };
@@ -176,12 +176,12 @@ const Command kCommands[] = {
      "Saves the name to the saved-edits file, then writes it into appinfo.vdf.\n"
      "The first time, the name Steam had is recorded so `remove` can restore it.\n"
      "A name starting with '-' needs `--` before it: set-name 70 -- \"-Half-Life-\"",
-     [](const Invocation& in) { return cli::cmdSet(in.ctx, appIdArg(in), cli::Field::Name, in.args.pos[1]); }},
+     [](const Invocation& in) { return cli::cmdSet(in.ctx, appIdArg(in), shelfmark::Field::Name, in.args.pos[1]); }},
     {"set-sortas", "<appid> <text>", 2, 2, kDryRun, Section::Rename,
      "save and apply the text the library sorts by",
      "Like set-name, for the sort key: the library sorts the app by <text> but\n"
      "still shows its name. \"ZZZ ...\" moves it to the end of the list.",
-     [](const Invocation& in) { return cli::cmdSet(in.ctx, appIdArg(in), cli::Field::SortAs, in.args.pos[1]); }},
+     [](const Invocation& in) { return cli::cmdSet(in.ctx, appIdArg(in), shelfmark::Field::SortAs, in.args.pos[1]); }},
     {"apply", "", 0, 0, kDryRun, Section::Rename,
      "re-apply every saved edit (after Steam overwrote them)",
      "Writes every saved edit into appinfo.vdf in one go. Steam replaces an app's\n"
@@ -411,19 +411,13 @@ int run(std::span<char*> argv) {
   }
 
   if (c->runWithoutFile) return c->runWithoutFile(args);
-  const auto bytes = cli::readAppinfo(args.appinfoPath, !args.appinfoGiven);
-  const auto file = [&] {
-    try {
-      return AppInfoFile::parse(bytes);
-    } catch (const std::exception& e) {
-      throw std::runtime_error(args.appinfoPath.string() + " is not a Steam appinfo.vdf this tool can read: " + e.what());
-    }
-  }();
-  const cli::Context ctx{.appinfoPath = args.appinfoPath,
-                         .overridesPath = args.overridesPath ? *args.overridesPath : shelfmark::defaultOverridesPath(),
-                         .file = file,
-                         .dryRun = args.dryRun};
-  return c->run({.command = c->name, .args = args, .bytes = bytes, .file = file, .ctx = ctx});
+  shelfmark::Paths paths = shelfmark::Paths::defaults();
+  paths.appinfo = args.appinfoPath;
+  if (args.overridesPath) paths.overrides = *args.overridesPath;
+  shelfmark::Session session = shelfmark::Session::open(paths);
+  if (!session.status().ok()) cli::fail(session.status(), args.appinfoGiven);
+  cli::Context ctx{.session = session, .dryRun = args.dryRun};
+  return c->run({.command = c->name, .args = args, .bytes = session.bytes(), .file = session.file(), .ctx = ctx});
 }
 
 }  // namespace

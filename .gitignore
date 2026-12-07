@@ -5,3 +5,8 @@ build*/
 *.vdf
 *.vdf.bak-*
 .*.tmp-*
+# SwiftPM / Xcode
+.build/
+.swiftpm/
+DerivedData/
+*.xcuserstate

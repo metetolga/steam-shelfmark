@@ -1,0 +1,223 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// shelfmark::Session, the library API: every operation and error code, on
+// generated files in a temp directory.
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <filesystem>
+#include <fstream>
+
+#include "check.hpp"
+#include "fixtures.hpp"
+#include "shelfmark/session.hpp"
+
+using namespace appinfo;
+using namespace fixtures;
+using namespace shelfmark;
+namespace fs = std::filesystem;
+
+namespace {
+
+// The API must never throw: Swift can't catch C++ exceptions.
+static_assert(noexcept(Session::open(Paths{})));
+static_assert(noexcept(Paths::defaults()));
+// (Arguments are passed as existing objects: building a std::string from a
+// literal at the call site can throw, which isn't the function's doing.)
+static_assert(noexcept(std::declval<Session&>().setField(1, Field::Name, std::declval<const std::string&>(),
+                                                         WriteMode::Apply)));
+static_assert(noexcept(std::declval<Session&>().applyAll(WriteMode::Apply)));
+static_assert(noexcept(std::declval<Session&>().remove(1, RevertFields{}, WriteMode::Apply)));
+static_assert(noexcept(std::declval<const Session&>().listOverrides()));
+static_assert(noexcept(std::declval<const Session&>().games()));
+static_assert(noexcept(std::declval<const Session&>().steamRunning()));
+
+struct Dir {
+  fs::path root;
+  Dir() {
+    root = fs::temp_directory_path() / ("session_tests-" + std::to_string(::getpid()));
+    fs::remove_all(root);
+    fs::create_directories(root);
+  }
+  ~Dir() {
+    std::error_code ec;
+    fs::permissions(root, fs::perms::owner_all, ec);
+    fs::remove_all(root, ec);
+  }
+  Paths paths(int version = 29) const {
+    Paths p{root / "appinfo.vdf", root / "edits" / "overrides.json"};
+    writeFile(p.appinfo, makeFile(version));
+    fs::remove(p.overrides);
+    return p;
+  }
+};
+
+std::size_t backupsIn(const fs::path& dir) {
+  std::size_t n = 0;
+  for (const auto& e : fs::directory_iterator(dir)) n += e.path().filename().string().starts_with("appinfo.vdf.bak-");
+  return n;
+}
+
+void testOpenErrors() {
+  Dir d;
+  CHECK(Session::open({d.root / "nope.vdf", {}}).status().code == ErrorCode::AppinfoMissing);
+  CHECK(Session::open({d.root / "nope.vdf", {}}).status().message.find("no such file") != std::string::npos);
+  CHECK(Session::open({d.root, {}}).status().code == ErrorCode::AppinfoUnreadable);  // a directory
+
+  writeFile(d.root / "junk.vdf", std::vector<std::uint8_t>{'h', 'i', '!', '!', 0, 0, 0, 0});
+  const auto junk = Session::open({d.root / "junk.vdf", {}});
+  CHECK(junk.status().code == ErrorCode::AppinfoInvalid);
+  CHECK(junk.status().message.find("unknown appinfo.vdf format") != std::string::npos);
+
+  if (::getuid() != 0) {
+    const Paths p = d.paths();
+    fs::permissions(p.appinfo, fs::perms::none);
+    CHECK(Session::open(p).status().code == ErrorCode::AppinfoUnreadable);
+    fs::permissions(p.appinfo, fs::perms::owner_read | fs::perms::owner_write);
+  }
+
+  // Operations on a session that failed to open report its error.
+  const auto missing = Session::open({d.root / "nope.vdf", d.root / "o.json"});
+  Session m = missing;
+  CHECK(m.setField(70, Field::Name, "x", WriteMode::Apply).status.code == ErrorCode::AppinfoMissing);
+  CHECK(m.applyAll(WriteMode::Apply).status.code == ErrorCode::AppinfoMissing);
+  CHECK(m.games().empty());
+}
+
+void testSetApplyRemove(int version) {
+  Dir d;
+  const Paths p = d.paths(version);
+  Session s = Session::open(p);
+  CHECK(s.status().ok());
+  CHECK(!s.isSteamsOwnFile() && !s.steamRunning());
+
+  // Dry run: the result describes the change, nothing is written.
+  const auto bytesBefore = readFile(p.appinfo);
+  const auto dry = s.setField(220, Field::Name, "HL2 (mine)", WriteMode::DryRun);
+  CHECK(dry.status.ok() && dry.write.dryRun && dry.write.savedOverrides && dry.write.wroteAppinfo);
+  CHECK(dry.changes.size() == 1 && dry.changes[0].before == "Half-Life 2" && dry.changes[0].after == "HL2 (mine)");
+  CHECK(readFile(p.appinfo) == bytesBefore && !fs::exists(p.overrides));
+
+  // Real write: saved, backed up next to the file (not Steam's), and the
+  // session now holds the new file.
+  const auto set = s.setField(220, Field::Name, "HL2 (mine)", WriteMode::Apply);
+  CHECK(set.status.ok() && set.write.savedOverrides && set.write.wroteAppinfo && !set.write.appinfoFirst);
+  CHECK(set.nameBefore == "Half-Life 2");
+  CHECK(fs::exists(set.write.backup) && set.write.backup.parent_path() == d.root);
+  CHECK(*s.file().find(220)->name() == "HL2 (mine)");
+  CHECK(readFile(p.appinfo) == s.bytes());
+
+  // Same value again: nothing to do.
+  const auto again = s.setField(220, Field::Name, "HL2 (mine)", WriteMode::Apply);
+  CHECK(again.status.ok() && again.changes.empty() && again.write.nothingToDo);
+
+  // A sortas on a v29 file appends the key once.
+  const auto sort = s.setField(220, Field::SortAs, "AAA", WriteMode::Apply);
+  CHECK(sort.status.ok());
+  CHECK(sort.appendedKeys == (version >= 29 ? std::vector<std::string>{"sortas"} : std::vector<std::string>{}));
+  CHECK(s.setField(70, Field::SortAs, "ZZZ", WriteMode::Apply).appendedKeys.empty());
+
+  // listOverrides / games see both edits as active.
+  auto listing = s.listOverrides();
+  CHECK(listing.status.ok() && listing.rows.size() == 2);
+  for (const auto& row : listing.rows) CHECK(row.state == OverrideState::Active);
+  const auto games = s.games();
+  CHECK(games.size() == 2);
+  for (const auto& g : games) CHECK(g.hasSavedEdit && g.editState == OverrideState::Active && g.sortas);
+
+  // Steam refreshes the file: overwritten, then applyAll restores it.
+  writeFile(p.appinfo, makeFile(version));
+  s = Session::open(p);
+  listing = s.listOverrides();
+  for (const auto& row : listing.rows) CHECK(row.state == OverrideState::Overwritten);
+  const auto applied = s.applyAll(WriteMode::Apply);
+  CHECK(applied.status.ok() && applied.applied == 2 && applied.failed == 0 && applied.write.wroteAppinfo);
+  CHECK(*s.file().find(220)->name() == "HL2 (mine)");
+  const auto reapplied = s.applyAll(WriteMode::Apply);
+  CHECK(reapplied.alreadyApplied == 2 && reapplied.write.nothingToDo);
+
+  // Remove one field, then the rest: appinfo.vdf first, then the edits.
+  const auto rmName = s.remove(220, {.name = true, .sortas = false}, WriteMode::Apply);
+  CHECK(rmName.status.ok() && rmName.write.appinfoFirst);
+  CHECK(rmName.fields.size() == 1 && rmName.fields[0].outcome == RevertOutcome::Restored);
+  CHECK(*s.file().find(220)->name() == "Half-Life 2");
+  CHECK(s.remove(220, {.name = true, .sortas = false}, WriteMode::Apply).status.code == ErrorCode::NoSavedEdit);
+  CHECK(s.remove(220, {}, WriteMode::Apply).status.ok());
+  CHECK(s.remove(220, {}, WriteMode::Apply).status.code == ErrorCode::NoSavedEdit);
+  CHECK(s.remove(70, {.name = true, .sortas = false}, WriteMode::Apply).status.code == ErrorCode::NoSavedEdit);
+}
+
+void testErrors() {
+  Dir d;
+  const Paths p = d.paths();
+  Session s = Session::open(p);
+
+  const auto unknown = s.setField(4242, Field::Name, "x", WriteMode::Apply);
+  CHECK(unknown.status.code == ErrorCode::UnknownApp);
+  CHECK(unknown.status.message == "app 4242 is not in appinfo.vdf");  // no CLI hints in library messages
+
+  CHECK(s.setField(70, Field::Name, std::string("a\0b", 3), WriteMode::Apply).status.code == ErrorCode::EditFailed);
+
+  fs::create_directories(p.overrides.parent_path());
+  std::ofstream(p.overrides) << "not json";
+  CHECK(s.setField(70, Field::Name, "x", WriteMode::Apply).status.code == ErrorCode::OverridesInvalid);
+  CHECK(s.applyAll(WriteMode::Apply).status.code == ErrorCode::OverridesInvalid);
+  CHECK(s.listOverrides().status.code == ErrorCode::OverridesInvalid);
+  CHECK(s.games().size() == 2);  // a broken edits file doesn't hide the games
+  fs::remove(p.overrides);
+
+  // No edits file: apply and list say so, without an error.
+  CHECK(s.applyAll(WriteMode::Apply).status.ok() && s.applyAll(WriteMode::Apply).noSavedEdits);
+  CHECK(s.listOverrides().status.ok() && s.listOverrides().noSavedEdits);
+
+  // No HOME: setField needs an edits file path.
+  Session noHome = Session::open({p.appinfo, {}});
+  CHECK(noHome.setField(70, Field::Name, "x", WriteMode::Apply).status.code == ErrorCode::OverridesInvalid);
+
+  if (::getuid() != 0) {
+    // The edits file saves, then appinfo.vdf can't be backed up / written:
+    // WriteFailed, and the result says the edits file was saved, so `apply`
+    // can finish later.
+    fs::permissions(d.root, fs::perms::owner_read | fs::perms::owner_exec);
+    const auto failed = s.setField(70, Field::Name, "HL", WriteMode::Apply);
+    fs::permissions(d.root, fs::perms::owner_all);
+    CHECK(failed.status.code == ErrorCode::WriteFailed);
+    CHECK(failed.write.savedOverrides && !failed.write.wroteAppinfo);
+    CHECK(*s.file().find(70)->name() == "Half-Life");  // the session still matches the disk
+    CHECK(*AppInfoFile::parse(readFile(p.appinfo)).find(70)->name() == "Half-Life");
+    const auto finish = s.applyAll(WriteMode::Apply);
+    CHECK(finish.status.ok() && finish.applied == 1);
+    CHECK(*s.file().find(70)->name() == "HL");
+  }
+}
+
+void testOpenAt() {
+  Dir d;
+  const Paths p = d.paths();
+  Session s = Session::openAt(p.appinfo.string(), p.overrides.string());
+  CHECK(s.status().ok() && s.paths().appinfo == p.appinfo && s.paths().overrides == p.overrides);
+  CHECK(s.games().size() == 2);
+  // Empty strings mean the defaults.
+  CHECK(Session::openAt("", "").paths().appinfo == Paths::defaults().appinfo);
+  CHECK(Session::openAt((d.root / "nope.vdf").string(), "").status().code == ErrorCode::AppinfoMissing);
+}
+
+void testBackupPolicy() {
+  Dir d;
+  CHECK(backupDirFor(d.root / "appinfo.vdf") == d.root);  // not Steam's file: next to it
+  CHECK(!isSteamsAppinfo(d.root / "appinfo.vdf"));
+  const Paths p = d.paths();
+  Session s = Session::open(p);
+  for (int i = 0; i < 12; ++i) CHECK(s.setField(70, Field::Name, "HL " + std::to_string(i), WriteMode::Apply).status.ok());
+  CHECK(backupsIn(d.root) == kBackupsKept);
+}
+
+}  // namespace
+
+int main() {
+  testOpenErrors();
+  for (int v : {27, 28, 29}) testSetApplyRemove(v);
+  testErrors();
+  testOpenAt();
+  testBackupPolicy();
+  return testResult();
+}
