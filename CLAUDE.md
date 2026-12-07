@@ -12,18 +12,23 @@ ctest --test-dir build --output-on-failure
 # with ASan + UBSan, as in CI:
 cmake -S . -B build-asan -DSHELFMARK_SANITIZE=ON && cmake --build build-asan && ctest --test-dir build-asan
 ```
-CI: `.github/workflows/ci.yml` (macOS; Release and Debug+sanitizers) on every push to main and every PR.
+Swift side (the macOS app), from the repo root; needs Xcode selected (`xcode-select -p`), not just the Command Line Tools, which lack the `CxxStdlib` overlay:
+```sh
+swift build && swift test
+```
+CI: `.github/workflows/ci.yml` (macOS; Release, Debug+sanitizers, and the Swift package) on every push to main and every PR.
+Version: the `VERSION` file (CMake reads it; `cli_test.sh` checks `--version` matches).
 
 ## Layout
 - `include/appinfo/`, `src/core/`: C++20 core library `appinfo` (no platform code except `defaultAppInfoPath`)
 - `include/shelfmark/io.hpp`, `src/io/`: `shelfmark_io` library: Steam process check (macOS libproc) and `safeReplace` (backup, temp file, validate, rename)
 - `include/shelfmark/{overrides,apply}.hpp`, `src/overrides/`: `shelfmark_overrides` library: the saved-edits JSON file (nlohmann/json, linked PRIVATE), and `applyOverrides` / `revertOverride` (pure, no file I/O)
 - `include/shelfmark/session.hpp`, `src/session/`: `shelfmark_session`, the library API front ends use (CLI now, the macOS app later): `Session` loads appinfo.vdf, and set/apply/remove/list return result structs. Every public function is `noexcept` and reports a `Status` (Swift can't catch C++ exceptions); no method Swift needs may return a reference into the object (Swift doesn't import those).
-- `src/cli/main.cpp` (the `kCommands` table drives parsing, argument checks and help; read-only commands), `src/cli/edit.cpp` (set-name, set-sortas, apply, list-overrides, remove): the `steam-shelfmark` CLI
+- `src/cli/main.cpp` (the `kCommands` table drives parsing, argument checks and help; read-only commands), `src/cli/edit.cpp` (set-name, set-sortas, apply, list-overrides, remove, backups: only formats Session results): the `steam-shelfmark` CLI
 - `man/steam-shelfmark.1`: the man page (mdoc, hand-written; `mandoc -Tlint` must be clean). `cli_test.sh` checks it documents every command, so a new command needs an `.It Cm` entry.
 - `docs/manual-test-set-*.md`: manual tests against the real Steam (BG3, 1086940)
 - `tests/`: synthetic files only, built in code (`fixtures.hpp`); shared helpers in `check.hpp`; `cli_test.sh` runs the real binary on `make_fixture` output with HOME in a temp dir
-- `macos/`: SwiftUI app (later)
+- `Package.swift` (repo root): target `ShelfmarkCxx` compiles our C++ sources for Swift; `macos/Sources/ShelfmarkKit` wraps `Session` in Swift types; `macos/Tests/` (Swift Testing, embedded fixture). Swift interop: `import CxxStdlib` for std::string/std::vector conversions.
 
 ## Rules
 - Tests never touch `~/Library/Application Support/Steam`. Manual checks on real data use a copy in a scratch dir.
@@ -63,7 +68,7 @@ Only list facts checked against a real `appinfo.vdf` (checked 2026-12-07, Steam 
   overwrite detection and the Steam-running refusal all behave as designed against a real Steam.
 
 ## Releasing
-1. Bump `project(... VERSION x.y.z)` in CMakeLists.txt; push; wait for CI to pass.
+1. Bump `VERSION`; push; wait for CI to pass.
 2. `git tag -a vx.y.z <commit> -m ...` on that commit; `git push origin vx.y.z`.
 3. sha256 of `https://github.com/metetolga/steam-shelfmark/archive/refs/tags/vx.y.z.tar.gz`
    (download twice, compare). Update url + sha256 in `~/code/homebrew-tap/Formula/steam-shelfmark.rb`.

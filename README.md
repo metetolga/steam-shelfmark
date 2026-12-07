@@ -36,7 +36,8 @@ ctest --test-dir build
 cmake --install build --prefix ~/.local   # optional: bin/steam-shelfmark + man page
 ```
 
-`-DBUILD_TESTING=OFF` skips building the tests. `man steam-shelfmark` (or
+`-DBUILD_TESTING=OFF` skips building the tests. The macOS app's Swift side
+builds with `swift build && swift test` (needs Xcode, not only the Command Line Tools). `man steam-shelfmark` (or
 `man ./man/steam-shelfmark.1` from the repo) documents every command.
 
 ## Use

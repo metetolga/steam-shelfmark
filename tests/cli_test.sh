@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
 # End-to-end test of the steam-shelfmark CLI on generated files.
-# usage: cli_test.sh <steam-shelfmark binary> <make_fixture binary> [man page]
+# usage: cli_test.sh <steam-shelfmark binary> <make_fixture binary> [man page] [VERSION file]
 # HOME points into a temp dir, so even default paths can't reach a real Steam
 # folder or the user's saved edits.
 set -eu
@@ -9,6 +9,7 @@ set -eu
 BIN=$1
 FIXTURE=$2
 MANPAGE=${3:-}
+VERSION_FILE=${4:-}
 T=$(mktemp -d "${TMPDIR:-/tmp}/cli_test.XXXXXX")
 trap 'rm -rf "$T"' EXIT
 export HOME="$T/home"
@@ -116,6 +117,9 @@ rm -rf "$HOME/Library/Application Support/Steam"
 
 # Usage errors: exit 2 with a specific message; help and version: exit 0.
 check "--version" has "$("$BIN" --version)" "steam-shelfmark "
+if [ -n "$VERSION_FILE" ]; then
+  check "--version matches VERSION" test "$("$BIN" --version)" = "steam-shelfmark $(cat "$VERSION_FILE")"
+fi
 check "help exits 0" test "$(code "$BIN" --help)" -eq 0
 check "help <command>" has "$("$BIN" help set-name)" "usage: steam-shelfmark set-name <appid> <name> [--dry-run]"
 check "<command> --help" has "$("$BIN" remove --help)" "--name|--sortas"

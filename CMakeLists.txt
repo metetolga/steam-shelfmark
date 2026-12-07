@@ -1,5 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
-project(steam-shelfmark VERSION 0.1.0 LANGUAGES CXX)
+# The version lives in VERSION (also read by the macOS app build).
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" SHELFMARK_VERSION LIMIT_COUNT 1)
+project(steam-shelfmark VERSION ${SHELFMARK_VERSION} LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -110,4 +112,4 @@ target_link_libraries(make_fixture PRIVATE appinfo)
 target_include_directories(make_fixture PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/core)
 add_test(NAME cli_tests
   COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_test.sh $<TARGET_FILE:steam-shelfmark> $<TARGET_FILE:make_fixture>
-          ${CMAKE_CURRENT_SOURCE_DIR}/man/steam-shelfmark.1)
+          ${CMAKE_CURRENT_SOURCE_DIR}/man/steam-shelfmark.1 ${CMAKE_CURRENT_SOURCE_DIR}/VERSION)
