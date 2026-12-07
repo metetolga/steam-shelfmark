@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
+#include <stdexcept>
 
 #include "bytes.hpp"
 
@@ -142,6 +143,46 @@ AppEntry* AppInfoFile::find(std::uint32_t appId) {
 
 const AppEntry* AppInfoFile::find(std::uint32_t appId) const {
   return const_cast<AppInfoFile*>(this)->find(appId);
+}
+
+void AppInfoFile::setName(std::uint32_t appId, std::string name) {
+  AppEntry* e = find(appId);
+  if (!e) throw std::runtime_error("app " + std::to_string(appId) + " not in appinfo.vdf");
+  KvNode* n = e->data.findPath({"appinfo", "common", "name"});
+  if (!n || n->type != KvType::String)
+    throw std::runtime_error("app " + std::to_string(appId) + " has no appinfo/common/name string");
+  if (name.find('\0') != std::string::npos) throw std::runtime_error("name contains a NUL byte");
+  n->value = std::move(name);
+  rehash(*e);
+}
+
+void AppInfoFile::rehash(AppEntry& e) const {
+  e.rawBlob = writeKv(e.data, hasStringTable());
+  if (hasBinaryHash()) e.binaryHash = sha1(e.rawBlob);
+  const std::string text = textVdfForHash(e.data);
+  e.textHash = sha1({reinterpret_cast<const std::uint8_t*>(text.data()), text.size()});
+}
+
+void checkEncoding(const AppInfoFile& expected, std::span<const std::uint8_t> bytes) {
+  const AppInfoFile got = AppInfoFile::parse(bytes);
+  auto fail = [](const std::string& what) { throw std::runtime_error("new file differs: " + what); };
+  if (got.version != expected.version) fail("version");
+  if (got.universe != expected.universe) fail("universe");
+  if (got.stringTable != expected.stringTable) fail("string table");
+  if (got.apps.size() != expected.apps.size()) fail("app count");
+  for (std::size_t i = 0; i < got.apps.size(); ++i) {
+    const AppEntry& g = got.apps[i];
+    const AppEntry& x = expected.apps[i];
+    const std::string id = "app " + std::to_string(x.appId);
+    if (g.appId != x.appId) fail("app order at index " + std::to_string(i));
+    if (g.infoState != x.infoState || g.lastUpdated != x.lastUpdated || g.picsToken != x.picsToken ||
+        g.changeNumber != x.changeNumber)
+      fail(id + " header fields");
+    if (g.textHash != x.textHash) fail(id + " text hash");
+    if (got.hasBinaryHash() && g.binaryHash != x.binaryHash) fail(id + " binary hash");
+    if (g.rawBlob != x.rawBlob) fail(id + " data");
+    if (got.hasBinaryHash() && sha1(g.rawBlob) != g.binaryHash) fail(id + " binary hash does not match its data");
+  }
 }
 
 std::vector<std::uint8_t> readFile(const std::filesystem::path& path) {

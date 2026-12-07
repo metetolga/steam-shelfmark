@@ -66,7 +66,21 @@ struct AppInfoFile {
 
   AppEntry* find(std::uint32_t appId);
   const AppEntry* find(std::uint32_t appId) const;
+
+  // Replace appinfo/common/name of an existing app and recompute the entry's
+  // blob and both hashes (rehash). Throws if the app or its name is missing.
+  void setName(std::uint32_t appId, std::string name);
+
+  // Re-encode e.data into e.rawBlob, then set binaryHash = SHA-1(rawBlob) and
+  // textHash = SHA-1(textVdfForHash(data)).
+  void rehash(AppEntry& e) const;
 };
+
+// Parse `bytes` and require that it encodes exactly `expected`: same header,
+// string table and entries (all header fields and blobs), and every binary
+// hash matching its blob. Throws std::runtime_error describing the first
+// difference. Used to check a new file before it replaces the original.
+void checkEncoding(const AppInfoFile& expected, std::span<const std::uint8_t> bytes);
 
 std::vector<std::uint8_t> readFile(const std::filesystem::path& path);
 void writeFile(const std::filesystem::path& path, std::span<const std::uint8_t> bytes);

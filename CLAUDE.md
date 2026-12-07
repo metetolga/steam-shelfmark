@@ -12,7 +12,9 @@ ctest --test-dir build --output-on-failure
 
 ## Layout
 - `include/appinfo/`, `src/core/`: C++20 core library `appinfo` (no platform code except `defaultAppInfoPath`)
+- `include/retitle/io.hpp`, `src/io/`: `retitle_io` library: Steam process check (macOS libproc) and `safeReplace` (backup, temp file, validate, rename)
 - `src/cli/main.cpp`: the `retitle` CLI
+- `docs/manual-test-set-name.md`: manual test against the real Steam (BG3, 1086940)
 - `tests/`: synthetic files only, built in code
 - `macos/`: SwiftUI app (later)
 
@@ -20,6 +22,8 @@ ctest --test-dir build --output-on-failure
 - Tests never touch `~/Library/Application Support/Steam`. Manual checks on real data use a copy in a scratch dir.
 - Never write Steam's file while Steam is running (process `steam_osx`). Back up with a timestamp, write a temp file in the same dir, re-parse it, then rename.
 - Zero dependencies. One commit per reviewable step; each step builds and passes ctest.
+- No Claude attribution (Co-Authored-By etc.) in commits or PRs.
+- CMake project name is `steam-shelfmark`; the CLI binary is `retitle`.
 
 ## Confirmed format facts (from the real file)
 Only list facts checked against a real `appinfo.vdf` (checked 2026-12-07, Steam build 1794536281, macOS arm64).
@@ -32,3 +36,5 @@ Only list facts checked against a real `appinfo.vdf` (checked 2026-12-07, Steam 
   Signed vs unsigned int32 makes no difference, and neither does how empty objects are rendered. Entries with picsToken != 0 never match (0/44).
   Working theory (not confirmed): it's the SHA-1 of the text buffer the PICS server sent, which we don't have.
   `verify` reports it but doesn't fail on it.
+  **Decision (option 1):** `set-name` recomputes textHash with `textVdfForHash`, like tralph3's editor.
+  Whether Steam accepts this is being checked by the manual test.

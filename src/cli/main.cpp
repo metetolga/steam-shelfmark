@@ -1,5 +1,5 @@
-// retitle — inspect Steam's appinfo.vdf. Read-only for now: nothing here writes
-// to Steam's own file. `roundtrip --out` writes only to a path you give it.
+// retitle — inspect Steam's appinfo.vdf and rename apps in it.
+// Only set-name writes to the target file, through retitle::safeReplace.
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "appinfo/appinfo.hpp"
+#include "retitle/io.hpp"
 
 namespace fs = std::filesystem;
 using namespace appinfo;
@@ -26,7 +27,11 @@ commands:
   dump <appid>         print one app's metadata as text VDF
   verify               recompute each entry's text and binary hash, compare to stored
   hashtext <appid>     print the exact text whose SHA-1 is the entry's text hash
+  header <appid>       print an entry's header fields and stored vs recomputed hashes
   roundtrip [--out F]  parse + re-encode, confirm output is byte-identical
+  set-name <appid> <name> [--dry-run]
+                       rename an app; recomputes both hashes, backs up the file,
+                       refuses while Steam is running
 
 default file: )" << defaultAppInfoPath().string()
             << "\n";
@@ -100,6 +105,78 @@ int cmdVerify(const AppInfoFile& f) {
   return badBinary.empty() ? 0 : 1;
 }
 
+bool isSteamsOwnFile(const fs::path& p) {
+  const fs::path steam = defaultAppInfoPath();
+  return fs::exists(steam) && fs::exists(p) && fs::equivalent(p, steam);
+}
+
+void requireSteamStopped(const fs::path& target) {
+  if (isSteamsOwnFile(target) && retitle::isSteamRunning())
+    throw std::runtime_error(
+        "Steam is running. Quit Steam completely (Steam > Quit Steam) and try again: "
+        "Steam rewrites appinfo.vdf when it quits, so edits made now would be lost.");
+}
+
+int cmdSetName(const fs::path& path, std::size_t originalSize, const AppInfoFile& original, std::uint32_t appId,
+               const std::string& name, bool dryRun) {
+  const AppEntry& before = requireApp(original, appId);
+  const std::string oldName = before.name() ? *before.name() : "<no name>";
+  if (oldName == name) {
+    std::cout << appId << " is already named \"" << name << "\"; nothing to do\n";
+    return 0;
+  }
+
+  AppInfoFile edited = original;
+  edited.setName(appId, name);
+  const auto bytes = edited.serialize();
+  checkEncoding(edited, bytes);
+
+  // Only the target entry may differ from the original.
+  for (std::size_t i = 0; i < edited.apps.size(); ++i) {
+    const bool changed = edited.apps[i].rawBlob != original.apps[i].rawBlob;
+    if (changed != (edited.apps[i].appId == appId))
+      throw std::logic_error("unexpected change in app " + std::to_string(edited.apps[i].appId));
+  }
+
+  const AppEntry& after = *edited.find(appId);
+  std::cout << "app:         " << appId << "\n"
+            << "name:        \"" << oldName << "\" -> \"" << name << "\"\n"
+            << "text hash:   " << toHex(before.textHash) << " -> " << toHex(after.textHash) << "\n";
+  if (edited.hasBinaryHash())
+    std::cout << "binary hash: " << toHex(before.binaryHash) << " -> " << toHex(after.binaryHash) << "\n";
+  std::cout << "file size:   " << originalSize << " -> " << bytes.size() << " bytes\n";
+
+  if (dryRun) {
+    std::cout << "dry run: nothing written\n";
+    return 0;
+  }
+
+  requireSteamStopped(path);
+  const fs::path backup = retitle::safeReplace(
+      path, bytes,
+      {.validate = [&](std::span<const std::uint8_t> written) { checkEncoding(edited, written); },
+       .beforeCommit = [&] { requireSteamStopped(path); }});
+  std::cout << "backup:      " << backup.string() << "\n"
+            << "wrote " << path.string() << "\n";
+  return 0;
+}
+
+int cmdHeader(const AppInfoFile& f, const AppEntry& e) {
+  const std::string text = textVdfForHash(e.data);
+  const auto textNow = sha1(asBytes(text));
+  std::cout << "app:           " << e.appId << "\n"
+            << "name:          " << (e.name() ? *e.name() : "<no name>") << "\n"
+            << "infoState:     " << e.infoState << "\n"
+            << "lastUpdated:   " << e.lastUpdated << "\n"
+            << "changeNumber:  " << e.changeNumber << "\n"
+            << "picsToken:     " << (e.picsToken ? "set" : "0") << "\n"  // a secret: don't print it
+            << "text hash:     " << toHex(e.textHash) << (textNow == e.textHash ? "  (= recomputed)" : "  (recomputed: " + toHex(textNow) + ")") << "\n";
+  if (f.hasBinaryHash())
+    std::cout << "binary hash:   " << toHex(e.binaryHash)
+              << (sha1(e.rawBlob) == e.binaryHash ? "  (= SHA-1 of blob)" : "  (MISMATCH)") << "\n";
+  return 0;
+}
+
 int cmdRoundtrip(const std::vector<std::uint8_t>& original, const AppInfoFile& f,
                  const std::optional<fs::path>& out) {
   const auto encoded = f.serialize();
@@ -131,12 +208,15 @@ int main(int argc, char** argv) {
 
   fs::path path = defaultAppInfoPath();
   std::optional<fs::path> outPath;
+  bool dryRun = false;
   std::vector<std::string> pos;
   for (std::size_t i = 0; i < args.size(); ++i) {
     if ((args[i] == "-f" || args[i] == "--file") && i + 1 < args.size())
       path = args[++i];
     else if (args[i] == "--out" && i + 1 < args.size())
       outPath = args[++i];
+    else if (args[i] == "--dry-run")
+      dryRun = true;
     else
       pos.push_back(args[i]);
   }
@@ -150,6 +230,9 @@ int main(int argc, char** argv) {
     if (cmd == "list") return cmdList(file, pos.size() > 1 ? std::optional(pos[1]) : std::nullopt);
     if (cmd == "verify") return cmdVerify(file);
     if (cmd == "roundtrip") return cmdRoundtrip(bytes, file, outPath);
+    if (cmd == "set-name" && pos.size() == 3)
+      return cmdSetName(path, bytes.size(), file, parseAppId(pos[1]), pos[2], dryRun);
+    if (cmd == "header" && pos.size() > 1) return cmdHeader(file, requireApp(file, parseAppId(pos[1])));
     if (cmd == "hashtext" && pos.size() > 1) {
       std::cout << textVdfForHash(requireApp(file, parseAppId(pos[1])).data);
       return 0;

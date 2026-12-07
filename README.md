@@ -25,7 +25,7 @@ cmake --build build
 ctest --test-dir build
 ```
 
-## Use (read-only so far)
+## Use
 
 ```sh
 ./build/retitle info
@@ -33,16 +33,19 @@ ctest --test-dir build
 ./build/retitle dump 2478970
 ./build/retitle verify        # do the stored binary hashes match SHA-1 of each blob?
 ./build/retitle roundtrip     # parse + re-encode your real file, compare bytes
+./build/retitle header 1086940
+./build/retitle set-name 1086940 "Baldur's Gate 3 (custom)" --dry-run
+./build/retitle set-name 1086940 "Baldur's Gate 3 (custom)"
 ```
 
-Nothing writes to Steam's file yet. `roundtrip --out copy.vdf` writes only to the
-path you give it and refuses to target Steam's own file.
+`set-name` refuses while Steam is running, writes a timestamped backup next to
+the file, writes a temp file, re-parses and checks it, then renames it into place.
+It's experimental until `docs/manual-test-set-name.md` has been run.
 
 ## Roadmap
 
-1. **Parser + round-trip** ← you are here. Run `verify` and `roundtrip` on a real file first.
-2. **Rename**: `set-name` / `set-sortas`, recompute size + binary hash, back up the
-   original, refuse to write while Steam is running.
+1. **Parser + round-trip**: confirmed on a real v29 file.
+2. **Rename** ← you are here. `set-name` done (manual test pending); `set-sortas` next.
 3. **Overrides file**: JSON of `appid → {name, sortas}`, plus `apply` to reapply everything.
 4. **macOS app**: SwiftUI table + search, "quit Steam → patch → relaunch" button,
    calling the core through Swift/C++ interop.

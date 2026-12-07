@@ -1,11 +1,15 @@
 // Builds tiny synthetic appinfo.vdf files (v27, v28, v29) by hand, then checks
 // that the parser reads them correctly and the writer reproduces them exactly.
+#include <unistd.h>
+
 #include <cstdlib>
+#include <filesystem>
 #include <iostream>
 #include <string>
 
 #include "appinfo/appinfo.hpp"
 #include "bytes.hpp"
+#include "retitle/io.hpp"
 
 using namespace appinfo;
 using detail::ByteWriter;
@@ -41,7 +45,7 @@ std::vector<std::uint8_t> makeBlob(bool indexed, const std::string& name) {
 
 const std::vector<std::string> tableKeys = {"appinfo", "common", "name", "gameid", "rating"};
 
-std::vector<std::uint8_t> makeFile(int version) {
+std::vector<std::uint8_t> makeFile(int version, const std::string& hl2Name = "Half-Life 2") {
   const bool indexed = version >= 29;
   ByteWriter w;
   w.put(version == 27 ? kMagicV27 : version == 28 ? kMagicV28 : kMagicV29);
@@ -52,7 +56,7 @@ std::vector<std::uint8_t> makeFile(int version) {
     w.put<std::int64_t>(0);
   }
 
-  const std::pair<std::uint32_t, std::string> apps[] = {{70, "Half-Life"}, {220, "Half-Life 2"}};
+  const std::pair<std::uint32_t, std::string> apps[] = {{70, "Half-Life"}, {220, hl2Name}};
   for (const auto& [id, name] : apps) {
     const auto blob = makeBlob(indexed, name);
     const std::uint32_t header = 4 + 4 + 8 + 20 + 4 + (version >= 28 ? 20 : 0);
@@ -123,6 +127,94 @@ void testTextVdfForHash() {
         "\"o\"\n{\n}\n\"n\"\t\t\"4294967295\"\n");
 }
 
+// True if f throws; if `message` is given, the exception's what() must equal it.
+template <typename F>
+bool throws(F&& f, const char* message = nullptr) {
+  try {
+    f();
+  } catch (const std::exception& e) {
+    return !message || std::string(e.what()) == message;
+  }
+  return false;
+}
+
+void testSetName(int version) {
+  const auto bytes = makeFile(version);
+  const auto original = AppInfoFile::parse(bytes);
+  auto f = original;
+  f.setName(220, "HL2 (renamed)");
+
+  // The rename must produce exactly what a file built from scratch with that
+  // name would contain, both hashes included.
+  const auto expected = AppInfoFile::parse(makeFile(version, "HL2 (renamed)"));
+  CHECK(f.serialize() == makeFile(version, "HL2 (renamed)"));
+  CHECK(f.find(220)->textHash == expected.find(220)->textHash);
+  CHECK(f.find(220)->binaryHash == expected.find(220)->binaryHash);
+  CHECK(f.find(70)->rawBlob == original.find(70)->rawBlob);
+
+  const auto out = f.serialize();
+  CHECK(!throws([&] { checkEncoding(f, out); }));
+  CHECK(throws([&] { checkEncoding(original, out); }));  // stale expectation is caught
+  auto corrupt = out;
+  corrupt[corrupt.size() / 2] ^= 0x01;
+  CHECK(throws([&] { checkEncoding(f, corrupt); }));
+
+  CHECK(throws([&] { f.setName(999, "x"); }));  // unknown app
+}
+
+// Fresh, empty directory under the system temp dir; never Steam's folder.
+std::filesystem::path makeTempDir() {
+  namespace fs = std::filesystem;
+  const fs::path dir = fs::temp_directory_path() / ("appinfo_tests-" + std::to_string(::getpid()));
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  return dir;
+}
+
+void testSafeReplace() {
+  namespace fs = std::filesystem;
+  const fs::path dir = makeTempDir();
+  const fs::path target = dir / "appinfo.vdf";
+  const auto before = makeFile(29);
+  writeFile(target, before);
+  fs::permissions(target, fs::perms::owner_all | fs::perms::group_read);
+
+  auto f = AppInfoFile::parse(before);
+  f.setName(70, "Half-Life (renamed)");
+  const auto after = f.serialize();
+
+  // Failed validation: original untouched, backup made, no temp file left.
+  CHECK(throws([&] {
+    retitle::safeReplace(target, after, {.validate = [](auto) { throw std::runtime_error("invalid"); }});
+  }, "invalid"));
+  CHECK(readFile(target) == before);
+
+  // Failed beforeCommit (e.g. Steam started): same.
+  CHECK(throws([&] {
+    retitle::safeReplace(target, after, {.beforeCommit = [] { throw std::runtime_error("steam"); }});
+  }, "steam"));
+  CHECK(readFile(target) == before);
+
+  // Success: target replaced, permissions kept, backup holds the old bytes.
+  std::vector<std::uint8_t> validated;
+  const auto backup = retitle::safeReplace(
+      target, after, {.validate = [&](std::span<const std::uint8_t> b) { validated.assign(b.begin(), b.end()); }});
+  CHECK(validated == after);
+  CHECK(readFile(target) == after);
+  CHECK(readFile(backup) == before);
+  CHECK(fs::status(target).permissions() == (fs::perms::owner_all | fs::perms::group_read));
+
+  std::size_t temps = 0, backups = 0;
+  for (const auto& e : fs::directory_iterator(dir)) {
+    const auto n = e.path().filename().string();
+    if (n.starts_with(".appinfo.vdf.tmp")) ++temps;
+    if (n.starts_with("appinfo.vdf.bak-")) ++backups;
+  }
+  CHECK(temps == 0);
+  CHECK(backups == 3);  // one per attempt, none overwritten
+  fs::remove_all(dir);
+}
+
 void testRejectsGarbage() {
   std::vector<std::uint8_t> junk = {1, 2, 3, 4, 5, 6, 7, 8};
   bool threw = false;
@@ -150,6 +242,8 @@ int main() {
   testSha1();
   for (int v : {27, 28, 29}) testVersion(v);
   testTextVdfForHash();
+  for (int v : {27, 28, 29}) testSetName(v);
+  testSafeReplace();
   testRejectsGarbage();
 
   if (failures) {
