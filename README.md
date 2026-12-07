@@ -36,16 +36,19 @@ ctest --test-dir build
 ./build/retitle header 1086940
 ./build/retitle set-name 1086940 "Baldur's Gate 3 (custom)" --dry-run
 ./build/retitle set-name 1086940 "Baldur's Gate 3 (custom)"
+./build/retitle set-sortas 1086940 "AAA Baldur's Gate 3"
+./build/retitle set-sortas 1086940 --remove
 ```
 
-`set-name` refuses while Steam is running, writes a timestamped backup next to
+`set-name` and `set-sortas` refuse while Steam is running, writes a timestamped backup next to
 the file, writes a temp file, re-parses and checks it, then renames it into place.
-It's experimental until `docs/manual-test-set-name.md` has been run.
+`set-name` has been checked against a real Steam; `set-sortas` is experimental
+until `docs/manual-test-set-sortas.md` has been run.
 
 ## Roadmap
 
 1. **Parser + round-trip**: confirmed on a real v29 file.
-2. **Rename** ← you are here. `set-name` done (manual test pending); `set-sortas` next.
+2. **Rename** ← you are here. `set-name` done and checked in Steam; `set-sortas` done, manual test pending.
 3. **Overrides file**: JSON of `appid → {name, sortas}`, plus `apply` to reapply everything.
 4. **macOS app**: SwiftUI table + search, "quit Steam → patch → relaunch" button,
    calling the core through Swift/C++ interop.

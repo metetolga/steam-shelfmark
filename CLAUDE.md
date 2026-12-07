@@ -14,7 +14,7 @@ ctest --test-dir build --output-on-failure
 - `include/appinfo/`, `src/core/`: C++20 core library `appinfo` (no platform code except `defaultAppInfoPath`)
 - `include/retitle/io.hpp`, `src/io/`: `retitle_io` library: Steam process check (macOS libproc) and `safeReplace` (backup, temp file, validate, rename)
 - `src/cli/main.cpp`: the `retitle` CLI
-- `docs/manual-test-set-name.md`: manual test against the real Steam (BG3, 1086940)
+- `docs/manual-test-set-*.md`: manual tests against the real Steam (BG3, 1086940)
 - `tests/`: synthetic files only, built in code
 - `macos/`: SwiftUI app (later)
 
@@ -37,4 +37,8 @@ Only list facts checked against a real `appinfo.vdf` (checked 2026-12-07, Steam 
   Working theory (not confirmed): it's the SHA-1 of the text buffer the PICS server sent, which we don't have.
   `verify` reports it but doesn't fail on it.
   **Decision (option 1):** `set-name` recomputes textHash with `textVdfForHash`, like tralph3's editor.
-  Whether Steam accepts this is being checked by the manual test.
+  Confirmed by the user's manual test (2026-12-07): Steam shows the new name, keeps it
+  through quit/relaunch and after opening the store page, and renaming it back works.
+- `sortas` does not occur in the file at all (not in any app, not in the string table).
+  `set-sortas` appends the key to the end of the string table so existing indices stay valid.
+  Whether Steam accepts the added key and sorts by it is pending `docs/manual-test-set-sortas.md`.
