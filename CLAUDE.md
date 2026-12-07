@@ -22,4 +22,8 @@ ctest --test-dir build --output-on-failure
 - Zero dependencies. One commit per reviewable step; each step builds and passes ctest.
 
 ## Confirmed format facts (from the real file)
-_None yet. Only list facts checked against a real `appinfo.vdf`._
+Only list facts checked against a real `appinfo.vdf` (checked 2026-12-07, Steam build 1794536281, macOS arm64).
+- The macOS file is v29 (`0x07564429`), universe 1, with an i64 string-table offset after the header.
+- The layout in `appinfo.hpp` parses the whole file: 213 apps, 1646 string-table keys, no trailing bytes.
+- `serialize()` reproduces the file byte for byte.
+- `binaryHash` == SHA-1 of the KV blob exactly as stored (v29: keys as u32 string-table indices). 213/213 match.
