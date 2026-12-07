@@ -199,6 +199,37 @@ void testSafeReplace() {
   fs::remove_all(dir);
 }
 
+void testAtomicWrite() {
+  namespace fs = std::filesystem;
+  const fs::path dir = makeTempDir();
+  const fs::path target = dir / "a" / "b" / "overrides.json";  // parents don't exist yet
+  const std::string one = "one", two = "two";
+  auto bytes = [](const std::string& s) {
+    return std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(s.data()), s.size());
+  };
+
+  // Validation fails on a new file: nothing is left behind.
+  CHECK(throws([&] {
+    shelfmark::atomicWrite(target, bytes(one), {.validate = [](auto) { throw std::runtime_error("bad"); }});
+  }, "bad"));
+  CHECK(!fs::exists(target));
+
+  shelfmark::atomicWrite(target, bytes(one));
+  CHECK(readFile(target) == std::vector<std::uint8_t>(one.begin(), one.end()));
+  CHECK(fs::status(target).permissions() ==
+        (fs::perms::owner_read | fs::perms::owner_write | fs::perms::group_read | fs::perms::others_read));
+
+  fs::permissions(target, fs::perms::owner_read | fs::perms::owner_write);
+  shelfmark::atomicWrite(target, bytes(two));
+  CHECK(readFile(target) == std::vector<std::uint8_t>(two.begin(), two.end()));
+  CHECK(fs::status(target).permissions() == (fs::perms::owner_read | fs::perms::owner_write));
+
+  std::size_t others = 0;  // no backups, no temp files
+  for (const auto& e : fs::directory_iterator(target.parent_path())) others += e.path() != target;
+  CHECK(others == 0);
+  fs::remove_all(dir);
+}
+
 void testRejectsGarbage() {
   std::vector<std::uint8_t> junk = {1, 2, 3, 4, 5, 6, 7, 8};
   bool threw = false;
@@ -230,6 +261,7 @@ int main() {
   for (int v : {27, 28, 29}) testSortAs(v);
   testCheckOnlyAppChangedTable();
   testSafeReplace();
+  testAtomicWrite();
   testRejectsGarbage();
 
   return testResult();

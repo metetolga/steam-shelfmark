@@ -21,14 +21,26 @@ struct ReplaceHooks {
   std::function<void()> beforeCommit;
 };
 
-// Replace `target` with `bytes`:
-//   1. copy target to "<name>.bak-YYYYmmdd-HHMMSS[-N]" next to it (never overwritten),
-//   2. write bytes to a temp file in the same directory and fsync it,
-//   3. re-read the temp file and pass it to hooks.validate,
-//   4. hooks.beforeCommit, then rename(2) the temp file over target and fsync the directory.
-// The temp file is removed if any step fails. Returns the backup's path.
+// Write `bytes` to `target` without a moment where it's half-written:
+//   1. write a temp file in the same directory and fsync it,
+//   2. re-read it and pass it to hooks.validate,
+//   3. hooks.beforeCommit, then rename(2) it over target and fsync the directory.
+// Creates missing parent directories; `target` need not exist (a new file gets
+// mode 0644, an existing one keeps its mode). The temp file is removed if any
+// step fails. No backup: see safeReplace.
+void atomicWrite(const std::filesystem::path& target, std::span<const std::uint8_t> bytes,
+                 const ReplaceHooks& hooks = {});
+
+// atomicWrite, after first copying the existing `target` to
+// "<name>.bak-YYYYmmdd-HHMMSS[-N]" next to it (never overwritten).
+// `target` must exist. Returns the backup's path.
 std::filesystem::path safeReplace(const std::filesystem::path& target,
                                   std::span<const std::uint8_t> bytes,
                                   const ReplaceHooks& hooks);
+
+// Where the saved edits live:
+// ~/Library/Application Support/steam-shelfmark/overrides.json on macOS
+// ($XDG_CONFIG_HOME or ~/.config elsewhere). Throws if HOME is unset.
+std::filesystem::path defaultOverridesPath();
 
 }  // namespace shelfmark
