@@ -247,6 +247,53 @@ void testQueuedRestore(int v) {
   CHECK(*f2.find(220)->name() == "Half-Life 2: Remastered");
 }
 
+// A pending edit replacing an earlier one of ours: the earlier value in the
+// file is ours, not Valve's, so it never becomes the original.
+void testReplacesOurEarlierValue(int v) {
+  const auto pristine = parse(makeFile(v));
+  auto file = pristine;
+  Overrides o;
+  o.apps[220].sortas = "ZZZ ";
+  applyOverrides(file, o);  // in effect; original: no sortas
+  CHECK(o.apps.at(220).originalSortas.recorded && !o.apps.at(220).originalSortas.value);
+
+  // Without `replaces`, the earlier value looks like Valve's.
+  {
+    auto f = file;
+    auto copy = o;
+    copy.apps[220].sortas = "ZZZ HL2";
+    applyOverrides(f, copy);
+    CHECK(copy.apps.at(220).originalSortas.value == "ZZZ ");
+  }
+  o.apps[220].sortas = "ZZZ HL2";
+  o.apps[220].pending = true;
+  o.apps[220].replacesSortas = "ZZZ ";
+
+  // Restoring takes the earlier value as ours too.
+  {
+    auto f = file;
+    CHECK(revertOverride(f, 220, o.apps.at(220)));
+    CHECK(f.find(220)->data.findPath({"appinfo", "common", "sortas"}) == nullptr);
+  }
+
+  const auto r = applyOverrides(file, o);
+  CHECK(resultFor(r, 220).status == ApplyStatus::Applied && !resultFor(r, 220).originalUpdated);
+  const AppOverride& ov = o.apps.at(220);
+  CHECK(ov.originalSortas.recorded && !ov.originalSortas.value);
+  CHECK(!ov.pending && !ov.replacesSortas && r.overridesChanged);
+  CHECK(file.find(220)->data.findPath({"appinfo", "common", "sortas"})->value == "ZZZ HL2");
+
+  // A value that's neither ours nor the replaced one is still Valve's.
+  auto valve = parse(makeFileWith(v, {{70, "Half-Life"}, {220, "Half-Life 2"}}));
+  Overrides o2;
+  o2.apps[220].name = "Mine";
+  o2.apps[220].originalName = {.recorded = true, .value = "Old"};
+  o2.apps[220].pending = true;
+  o2.apps[220].replacesName = "Earlier";
+  applyOverrides(valve, o2);
+  CHECK(o2.apps.at(220).originalName.value == "Half-Life 2");
+}
+
 }  // namespace
 
 int main() {
@@ -260,6 +307,7 @@ int main() {
     testRevert(v);
     testPending(v);
     testQueuedRestore(v);
+    testReplacesOurEarlierValue(v);
   }
   return testResult();
 }

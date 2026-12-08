@@ -18,11 +18,18 @@ std::optional<std::string> commonString(const AppEntry& e, std::string_view key)
   return std::nullopt;
 }
 
+// Is `current` (in the file) a value of ours: the saved one, or the earlier
+// one a pending edit replaces?
+bool isOurs(const std::optional<std::string>& current, const std::string& ours,
+            const std::optional<std::string>& replaces) {
+  return current == ours || (replaces && current == *replaces);
+}
+
 // Keeps `original` up to date with what Steam has in the file (see apply.hpp).
 // Returns true if it changed.
 bool trackOriginal(Original& original, const std::optional<std::string>& current,
-                   const std::string& ours) {
-  if (current == ours) return false;
+                   const std::string& ours, const std::optional<std::string>& replaces) {
+  if (isOurs(current, ours, replaces)) return false;
   if (!original.recorded || current != original.value) {
     original.recorded = true;
     original.value = current;
@@ -56,8 +63,8 @@ ApplyReport applyOverrides(AppInfoFile& file, Overrides& overrides) {
       // Queued restores first: put the originals back, then forget those fields.
       if (updated.restoreName || updated.restoreSortas) {
         changed |= revertOverride(file, id, updated, {.name = updated.restoreName, .sortas = updated.restoreSortas});
-        if (updated.restoreName) updated.name.reset(), updated.originalName = {};
-        if (updated.restoreSortas) updated.sortas.reset(), updated.originalSortas = {};
+        if (updated.restoreName) updated.name.reset(), updated.originalName = {}, updated.replacesName.reset();
+        if (updated.restoreSortas) updated.sortas.reset(), updated.originalSortas = {}, updated.replacesSortas.reset();
         updated.restoreName = updated.restoreSortas = false;
         r.restored = overrideChanged = true;
       }
@@ -67,20 +74,23 @@ ApplyReport applyOverrides(AppInfoFile& file, Overrides& overrides) {
       const auto curSort = commonString(*e, "sortas");
       if (updated.name) {
         if (!curName) throw std::runtime_error("app has no common/name to override");
-        r.originalUpdated |= trackOriginal(updated.originalName, curName, *updated.name);
+        r.originalUpdated |= trackOriginal(updated.originalName, curName, *updated.name, updated.replacesName);
         if (curName != *updated.name) {
           file.setName(id, *updated.name);
           changed = true;
         }
       }
       if (updated.sortas) {
-        r.originalUpdated |= trackOriginal(updated.originalSortas, curSort, *updated.sortas);
+        r.originalUpdated |= trackOriginal(updated.originalSortas, curSort, *updated.sortas, updated.replacesSortas);
         if (curSort != *updated.sortas) {
           file.setSortAs(id, *updated.sortas);
           changed = true;
         }
       }
       if (updated.pending) updated.pending = false, overrideChanged = true;
+      // Our values are in the file now; the earlier ones are gone.
+      if (updated.replacesName || updated.replacesSortas)
+        updated.replacesName.reset(), updated.replacesSortas.reset(), overrideChanged = true;
       overrideChanged |= r.originalUpdated;
 
       report.fileChanged |= changed;
@@ -108,12 +118,13 @@ bool revertOverride(AppInfoFile& file, std::uint32_t appId, const AppOverride& o
   if (!e) return false;
   bool changed = false;
   if (fields.name && ov.name && ov.originalName.recorded && ov.originalName.value &&
-      commonString(*e, "name") == *ov.name) {
+      isOurs(commonString(*e, "name"), *ov.name, ov.replacesName)) {
     file.setName(appId, *ov.originalName.value);
     changed = true;
     e = file.find(appId);
   }
-  if (fields.sortas && ov.sortas && ov.originalSortas.recorded && commonString(*e, "sortas") == *ov.sortas) {
+  if (fields.sortas && ov.sortas && ov.originalSortas.recorded &&
+      isOurs(commonString(*e, "sortas"), *ov.sortas, ov.replacesSortas)) {
     if (ov.originalSortas.value)
       file.setSortAs(appId, *ov.originalSortas.value);
     else

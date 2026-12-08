@@ -394,8 +394,18 @@ SetResult Session::setField(std::uint32_t appId, Field field, const std::string&
     // cancels a queued restore of that field.
     Overrides one;
     AppOverride& ov = one.apps[appId] = all.apps.contains(appId) ? all.apps.at(appId) : AppOverride{};
-    if (field == Field::Name) ov.name = value, ov.restoreName = false;
-    else ov.sortas = value, ov.restoreSortas = false;
+    auto& ours = field == Field::Name ? ov.name : ov.sortas;
+    auto& replaces = field == Field::Name ? ov.replacesName : ov.replacesSortas;
+    // If the file holds an earlier value of ours (the one saved so far, or
+    // one a pending edit already replaces), remember it: it's not Valve's, so
+    // it must never become the recorded original.
+    const auto current = commonString(file_, appId, key(field));
+    if (ours && current == *ours && *ours != value) replaces = ours;
+    else if (!(replaces && current == *replaces && *replaces != value)) replaces.reset();
+    ours = value;
+    if (field == Field::Name) ov.restoreName = false;
+    else ov.restoreSortas = false;
+    const auto keepReplacesName = ov.replacesName, keepReplacesSortas = ov.replacesSortas;
     // SaveOnly runs on a scratch copy: restores queued for the other field
     // must survive it, so they're set aside and put back.
     const bool keepRestoreName = ov.restoreName, keepRestoreSortas = ov.restoreSortas;
@@ -410,6 +420,7 @@ SetResult Session::setField(std::uint32_t appId, Field field, const std::string&
       result.restoreName = keepRestoreName;
       result.restoreSortas = keepRestoreSortas;
       result.pending = report.fileChanged || keepRestoreName || keepRestoreSortas;
+      if (result.pending) result.replacesName = keepReplacesName, result.replacesSortas = keepReplacesSortas;
       r.write.pending = result.pending;
     }
     all.apps[appId] = result;
@@ -517,7 +528,8 @@ RemoveResult Session::remove(std::uint32_t appId, RevertFields fields, WriteMode
     const bool changed = revertOverride(edited, appId, ov, fields);
 
     const bool wasPending = ov.pending;
-    auto field = [&](Field f, bool selected, std::optional<std::string>& ours, Original& original, bool& restore) {
+    auto field = [&](Field f, bool selected, std::optional<std::string>& ours, Original& original, bool& restore,
+                     std::optional<std::string>& replaces) {
       if (!selected || !ours) return;
       RevertedField out{.field = f,
                         .before = commonString(file_, appId, key(f)),
@@ -526,7 +538,9 @@ RemoveResult Session::remove(std::uint32_t appId, RevertFields fields, WriteMode
                         .original = original.value};
       // With SaveOnly, restoring is queued if it would happen now: the file
       // still has our value and an original is recorded ("no sortas" counts).
-      const bool restorable = r.appInFile && out.before == ours && original.recorded &&
+      // "Our value" includes an earlier one a pending edit replaces.
+      const bool ourValue = out.before == ours || (replaces && out.before == replaces);
+      const bool restorable = r.appInFile && ourValue && original.recorded &&
                               (f == Field::SortAs || original.value.has_value());
       if (mode == WriteMode::SaveOnly && restorable) {
         out.outcome = RevertOutcome::RestorePending;
@@ -539,16 +553,17 @@ RemoveResult Session::remove(std::uint32_t appId, RevertFields fields, WriteMode
       }
       out.outcome = out.before != out.after       ? RevertOutcome::Restored
                     : !r.appInFile                ? RevertOutcome::Forgotten
-                    : out.before != ours && wasPending ? RevertOutcome::NeverApplied
-                    : out.before != ours          ? RevertOutcome::SteamReplaced
+                    : !ourValue && wasPending     ? RevertOutcome::NeverApplied
+                    : !ourValue                   ? RevertOutcome::SteamReplaced
                                                   : RevertOutcome::OriginalUnknown;
       r.fields.push_back(std::move(out));
       ours.reset();
       original = {};
       restore = false;
+      replaces.reset();
     };
-    field(Field::Name, fields.name, ov.name, ov.originalName, ov.restoreName);
-    field(Field::SortAs, fields.sortas, ov.sortas, ov.originalSortas, ov.restoreSortas);
+    field(Field::Name, fields.name, ov.name, ov.originalName, ov.restoreName, ov.replacesName);
+    field(Field::SortAs, fields.sortas, ov.sortas, ov.originalSortas, ov.restoreSortas, ov.replacesSortas);
 
     if (ov.empty())
       all.apps.erase(appId);

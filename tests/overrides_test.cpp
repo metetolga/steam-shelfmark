@@ -15,14 +15,17 @@ namespace {
 
 // The exact text toJson must produce: written out by hand, not by the code under test.
 const char* const kFull = R"({
-  "version": 2,
+  "version": 3,
   "apps": {
     "70": {
       "sortas": "Half Life One",
       "original": {
         "sortas": null
       },
-      "pending": true
+      "pending": true,
+      "replaces": {
+        "sortas": "ZZZ "
+      }
     },
     "1086940": {
       "name": "Baldur's Gate 3 [x]",
@@ -58,6 +61,7 @@ void testParse() {
   CHECK(!hl.name && hl.sortas == "Half Life One");
   CHECK(!hl.originalName.recorded);
   CHECK(hl.pending && !hl.restoreName && !hl.restoreSortas);
+  CHECK(hl.replacesSortas == "ZZZ " && !hl.replacesName && !bg3.replacesName && !bg3.replacesSortas);
   CHECK(bg3.pending && bg3.restoreName && bg3.restoreSortas);
 
   // UTF-8 and escapes decode to the raw bytes Steam stores.
@@ -72,10 +76,10 @@ void testParse() {
 
   CHECK(Overrides::parse(R"({"version":1})").apps.empty());
 
-  // A version-1 file (0.1.x) reads fine and is written back as version 2.
+  // A version-1 file (0.1.x) reads fine and is written back as version 3.
   const auto v1 = Overrides::parse(R"({"version": 1, "apps": {"70": {"name": "X", "original": {"name": "Half-Life"}}}})");
   CHECK(v1.apps.at(70).name == "X" && !v1.apps.at(70).pending);
-  CHECK(v1.toJson().find("\"version\": 2") != std::string::npos);
+  CHECK(v1.toJson().find("\"version\": 3") != std::string::npos);
   CHECK(Overrides::parse(R"({"version":1,"apps":{}})").apps.empty());
 }
 
@@ -86,7 +90,7 @@ void testWrite() {
   CHECK(o.toJson() == kFull);
   CHECK(Overrides::parse(o.toJson()).toJson() == kFull);
 
-  CHECK(Overrides{}.toJson() == "{\n  \"version\": 2,\n  \"apps\": {}\n}\n");
+  CHECK(Overrides{}.toJson() == "{\n  \"version\": 3,\n  \"apps\": {}\n}\n");
 
   // A name that isn't valid UTF-8 (possible from Steam) is reported, not mangled.
   Overrides bad;
@@ -101,8 +105,20 @@ void testErrors() {
   CHECK(rejects("{", "not valid JSON"));
   CHECK(rejects("[]", "/: must be an object"));
   CHECK(rejects(R"({"apps":{}})", "/version"));
-  CHECK(rejects(R"({"version":3})", "/version: must be 1 to 2 (a newer steam-shelfmark wrote this file?)"));
-  CHECK(rejects(R"({"version":0})", "/version: must be 1 to 2"));
+  CHECK(rejects(R"({"version":4})", "/version: must be 1 to 3 (a newer steam-shelfmark wrote this file?)"));
+  CHECK(rejects(R"({"version":0})", "/version: must be 1 to 3"));
+  CHECK(rejects(R"({"version":2,"apps":{"70":{"name":"x","pending":true,"replaces":{"name":"y"}}}})",
+                "unknown key \"replaces\""));
+  CHECK(rejects(R"({"version":3,"apps":{"70":{"name":"x","replaces":{"name":"y"}}}})",
+                "/apps/70/replaces: only allowed with \"pending\": true"));
+  CHECK(rejects(R"({"version":3,"apps":{"70":{"name":"x","pending":true,"replaces":{"sortas":"y"}}}})",
+                "/apps/70/replaces/sortas: the entry has no \"sortas\""));
+  CHECK(rejects(R"({"version":3,"apps":{"70":{"name":"x","pending":true,"replaces":{"name":1}}}})",
+                "/apps/70/replaces/name: must be a string"));
+  CHECK(rejects(R"({"version":3,"apps":{"70":{"name":"x","pending":true,"replaces":["name"]}}})",
+                "/apps/70/replaces: must be an object"));
+  CHECK(rejects(R"({"version":3,"apps":{"70":{"name":"x","pending":true,"replaces":{"type":"y"}}}})",
+                "unknown key \"type\""));
   CHECK(rejects(R"({"version":1,"apps":{"70":{"name":"x","pending":true}}})", "unknown key \"pending\""));
   CHECK(rejects(R"({"version":2,"apps":{"70":{"name":"x","pending":1}}})", "/apps/70/pending: must be true or false"));
   CHECK(rejects(R"({"version":2,"apps":{"70":{"name":"x","restore":"name"}}})", "/apps/70/restore: must be a list"));

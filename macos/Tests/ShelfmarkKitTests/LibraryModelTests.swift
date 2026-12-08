@@ -170,3 +170,26 @@ import Testing
   #expect(!model.steamRunning)
   #expect(shown(model, 70)?.name == "Mine")
 }
+
+/// Changing a sort-as twice must keep Steam's original (none), not our first
+/// value: from the app's manual test ("ZZZ " then "ZZZ Baldur's Gate 3").
+@MainActor @Test func editingAnEditKeepsTheOriginal() async throws {
+  let f = try Fixture()
+  defer { f.remove() }
+  let steam = FakeSteam()
+  let model = makeModel(f, steam: steam)
+  model.load()
+  model.setSortAs("ZZZ ", for: try #require(shown(model, 70)))
+  model.setSortAs("ZZZ Half-Life", for: try #require(shown(model, 70)))
+  #expect(shown(model, 70)?.edit?.originalSortAs == .some(nil))
+
+  steam.running = true  // the second change waits for Steam to quit
+  model.setSortAs("ZZZ HL", for: try #require(shown(model, 70)))
+  steam.running = false
+  await model.steamDidQuit()
+  #expect(shown(model, 70)?.sortAs == "ZZZ HL")
+  #expect(shown(model, 70)?.edit?.originalSortAs == .some(nil))
+  model.restoreOriginal(try #require(shown(model, 70)))
+  #expect(shown(model, 70)?.sortAs == nil)
+  #expect(shown(model, 70)?.edit == nil)
+}

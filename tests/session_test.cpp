@@ -313,6 +313,68 @@ void testSaveOnly() {
   CHECK(!never.write.wroteAppinfo);
 }
 
+// Changing a field we already edited: the file holds our earlier value, which
+// must never be taken for Valve's (recorded as the original). Reported from
+// the app's manual test: sortas "ZZZ " then "ZZZ Baldur's Gate 3" recorded
+// "ZZZ " as the original.
+void testEditingOurOwnEdit() {
+  auto sortas = [](const Session& s, std::uint32_t id) {
+    const auto* n = s.file().find(id)->data.findPath({"appinfo", "common", "sortas"});
+    return n ? std::optional<std::string>(n->value) : std::nullopt;
+  };
+  auto savedFor = [](const Session& s, std::uint32_t id) {
+    for (const auto& row : s.listOverrides().rows)
+      if (row.appId == id) return row.saved;
+    throw std::logic_error("no saved edit");
+  };
+  Dir d;
+  const Paths p = d.paths();
+  Session s = Session::open(p);
+
+  // Steam quit: both edits go straight in.
+  CHECK(s.setField(220, Field::SortAs, "ZZZ ", WriteMode::Apply).status.ok());
+  CHECK(s.setField(220, Field::SortAs, "ZZZ HL2", WriteMode::Apply).status.ok());
+  CHECK(savedFor(s, 220).originalSortas.recorded && !savedFor(s, 220).originalSortas.value);
+  CHECK(s.setField(220, Field::Name, "A", WriteMode::Apply).status.ok());
+  CHECK(s.setField(220, Field::Name, "B", WriteMode::Apply).status.ok());
+  CHECK(savedFor(s, 220).originalName.value == "Half-Life 2");
+  CHECK(s.remove(220, {}, WriteMode::Apply).status.ok());
+  CHECK(!sortas(s, 220) && *s.file().find(220)->name() == "Half-Life 2");
+
+  // Steam running: the second edit is pending while the file keeps the first.
+  CHECK(s.setField(70, Field::SortAs, "ZZZ ", WriteMode::Apply).status.ok());
+  CHECK(s.setField(70, Field::SortAs, "ZZZ HL", WriteMode::SaveOnly).status.ok());
+  CHECK(savedFor(s, 70).pending && savedFor(s, 70).replacesSortas == "ZZZ ");
+  CHECK(!savedFor(s, 70).originalSortas.value);
+  // A third value while still pending: the file still has the first.
+  CHECK(s.setField(70, Field::SortAs, "ZZZ HL1", WriteMode::SaveOnly).status.ok());
+  CHECK(savedFor(s, 70).replacesSortas == "ZZZ ");
+  CHECK(s.applyAll(WriteMode::Apply).status.ok());
+  CHECK(sortas(s, 70) == "ZZZ HL1");
+  CHECK(!savedFor(s, 70).originalSortas.value && !savedFor(s, 70).replacesSortas && !savedFor(s, 70).pending);
+
+  // Restore queued while a replacement is pending: the original comes back.
+  CHECK(s.setField(70, Field::SortAs, "ZZZ again", WriteMode::SaveOnly).status.ok());
+  const auto rm = s.remove(70, {}, WriteMode::SaveOnly);
+  CHECK(rm.status.ok() && rm.fields.at(0).outcome == RevertOutcome::RestorePending);
+  CHECK(s.applyAll(WriteMode::Apply).status.ok());
+  CHECK(!sortas(s, 70) && s.listOverrides().rows.empty());
+
+  // Removing right away (Steam quit) while a replacement is pending.
+  CHECK(s.setField(70, Field::Name, "One", WriteMode::Apply).status.ok());
+  CHECK(s.setField(70, Field::Name, "Two", WriteMode::SaveOnly).status.ok());
+  const auto now = s.remove(70, {}, WriteMode::Apply);
+  CHECK(now.status.ok() && now.fields.at(0).outcome == RevertOutcome::Restored);
+  CHECK(*s.file().find(70)->name() == "Half-Life" && s.listOverrides().rows.empty());
+
+  // Setting the pending value back to what the file has: nothing pending.
+  CHECK(s.setField(70, Field::Name, "One", WriteMode::Apply).status.ok());
+  CHECK(s.setField(70, Field::Name, "Two", WriteMode::SaveOnly).status.ok());
+  CHECK(s.setField(70, Field::Name, "One", WriteMode::SaveOnly).status.ok());
+  CHECK(!savedFor(s, 70).pending && !savedFor(s, 70).replacesName);
+  CHECK(savedFor(s, 70).originalName.value == "Half-Life");
+}
+
 void testGames() {
   for (const char* yes : {"game", "Game", "GAME", "demo", "Demo"}) CHECK(isGameType(yes));
   for (const char* no : {"Tool", "Config", "DLC", "Application", "", "games", "gam", "demos", "game "})
@@ -384,6 +446,7 @@ int main() {
   testLocking();
   testStaleSession();
   testSaveOnly();
+  testEditingOurOwnEdit();
   testGames();
   testWaitForSteamToQuit();
   testBackupPolicy();

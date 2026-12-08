@@ -39,13 +39,14 @@ struct ApplyReport {
 // original back (as revertOverride does) and are dropped from the override;
 // an override left empty is removed. Then, for each remaining field, the
 // value currently in the file is:
-//  - our value: nothing to do;
+//  - our value (or the earlier value of ours a pending edit replaces,
+//    `replacesName` / `replacesSortas`): nothing to record;
 //  - otherwise, if no original is recorded yet: recorded as the original
 //    (unless it already equals our value, then the original stays unknown);
 //  - otherwise, if it's neither our value nor the recorded original, Valve
 //    changed it: it becomes the new recorded original.
 // Then the field is set to our value. An app that ends up with all its
-// values in effect is no longer pending.
+// values in effect is no longer pending, and its `replaces` values are dropped.
 ApplyReport applyOverrides(appinfo::AppInfoFile& file, Overrides& overrides);
 
 struct RevertFields {
@@ -54,7 +55,8 @@ struct RevertFields {
 };
 
 // Put the recorded originals of `ov` back into app `appId`, for the chosen
-// fields. A field is only reverted if the file still holds our value (so a
+// fields. A field is only reverted if the file still holds our value (the
+// saved one, or the earlier one a pending edit replaces; so a
 // newer value from Valve is never clobbered) and its original is recorded.
 // A recorded "no sortas" removes the sortas. Returns true if `file` changed.
 bool revertOverride(appinfo::AppInfoFile& file, std::uint32_t appId, const AppOverride& ov,

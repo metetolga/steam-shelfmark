@@ -104,7 +104,7 @@ printf '{"version": 1, "apps": {"70": {"name": "Old", "original": {"name": "Half
 out=$(run set-name 220 "HL2 (later)" --save-only)
 check "save-only says pending" has "$out" "pending: run \`steam-shelfmark apply\`"
 check "save-only leaves appinfo alone" test "$(cksum < "$VDF")" = "$fresh"
-check "version-1 file upgraded" grep -F -q '"version": 2' "$OV"
+check "version-1 file upgraded" grep -F -q '"version": 3' "$OV"
 check "version-1 entry kept" grep -F -q '"Old"' "$OV"
 check "pending flag saved" grep -F -q '"pending": true' "$OV"
 out=$(run list-overrides)

@@ -57,12 +57,17 @@ struct AppOverride {
   // fields back (where appinfo.vdf still has our value), then drop them.
   bool restoreName = false;
   bool restoreSortas = false;
+  // A pending value that replaces an earlier edit of ours: the earlier value,
+  // still in appinfo.vdf until applied. It's ours, not Valve's, so it's never
+  // recorded as the original, and restoring treats it as ours. Only while pending.
+  std::optional<std::string> replacesName;
+  std::optional<std::string> replacesSortas;
 
   bool empty() const { return !name && !sortas; }
 };
 
 struct Overrides {
-  static constexpr int kVersion = 2;        // written
+  static constexpr int kVersion = 3;        // written
   static constexpr int kOldestVersion = 1;  // still read
 
   std::map<std::uint32_t, AppOverride> apps;  // ordered by app id

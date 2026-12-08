@@ -55,7 +55,9 @@ void requireOnlyKeys(const json& obj, std::initializer_list<std::string_view> al
 
 AppOverride parseApp(const json& obj, const std::string& where, int version) {
   if (!obj.is_object()) fail(where, "must be an object");
-  if (version >= 2)
+  if (version >= 3)
+    requireOnlyKeys(obj, {"name", "sortas", "original", "pending", "restore", "replaces"}, where);
+  else if (version == 2)
     requireOnlyKeys(obj, {"name", "sortas", "original", "pending", "restore"}, where);
   else
     requireOnlyKeys(obj, {"name", "sortas", "original"}, where);
@@ -79,6 +81,20 @@ AppOverride parseApp(const json& obj, const std::string& where, int version) {
       if (f == "name" && a.name) a.restoreName = true;
       else if (f == "sortas" && a.sortas) a.restoreSortas = true;
       else fail(where + "/restore", "can only list \"name\" and \"sortas\", and only fields this entry has");
+    }
+  }
+  if (const auto it = obj.find("replaces"); it != obj.end()) {
+    const std::string w = where + "/replaces";
+    if (!it->is_object()) fail(w, "must be an object");
+    requireOnlyKeys(*it, {"name", "sortas"}, w);
+    if (!a.pending) fail(w, "only allowed with \"pending\": true");
+    if (const auto f = it->find("name"); f != it->end()) {
+      if (!a.name) fail(w + "/name", "the entry has no \"name\"");
+      a.replacesName = requireText(*f, w + "/name");
+    }
+    if (const auto f = it->find("sortas"); f != it->end()) {
+      if (!a.sortas) fail(w + "/sortas", "the entry has no \"sortas\"");
+      a.replacesSortas = requireText(*f, w + "/sortas");
     }
   }
   return a;
@@ -143,6 +159,12 @@ std::string Overrides::toJson() const {
       if (a.restoreName) restore.push_back("name");
       if (a.restoreSortas) restore.push_back("sortas");
       e["restore"] = std::move(restore);
+    }
+    if (a.replacesName || a.replacesSortas) {
+      ordered_json replaces = ordered_json::object();
+      if (a.replacesName) replaces["name"] = *a.replacesName;
+      if (a.replacesSortas) replaces["sortas"] = *a.replacesSortas;
+      e["replaces"] = std::move(replaces);
     }
     apps[std::to_string(id)] = std::move(e);
   }
