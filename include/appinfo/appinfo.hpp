@@ -102,8 +102,7 @@ void checkEncoding(const AppInfoFile& expected, std::span<const std::uint8_t> by
 // header, before's string table is a prefix of after's (keys only appended),
 // same apps in the same order, and every other entry identical.
 // Throws std::logic_error.
-void checkOnlyAppsChanged(const AppInfoFile& before, const AppInfoFile& after,
-                          const std::set<std::uint32_t>& appIds);
+void checkOnlyAppsChanged(const AppInfoFile& before, const AppInfoFile& after, const std::set<std::uint32_t>& appIds);
 inline void checkOnlyAppChanged(const AppInfoFile& before, const AppInfoFile& after, std::uint32_t appId) {
   checkOnlyAppsChanged(before, after, {appId});
 }

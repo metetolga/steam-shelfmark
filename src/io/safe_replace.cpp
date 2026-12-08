@@ -74,8 +74,8 @@ void atomicWrite(const fs::path& target, std::span<const std::uint8_t> bytes, co
   try {
     writeAllAndSync(temp, bytes);
     fs::permissions(temp, existed ? fs::status(target).permissions()
-                                  : fs::perms::owner_read | fs::perms::owner_write |
-                                        fs::perms::group_read | fs::perms::others_read);
+                                  : fs::perms::owner_read | fs::perms::owner_write | fs::perms::group_read |
+                                        fs::perms::others_read);
     if (hooks.validate) hooks.validate(appinfo::readFile(temp));
     if (hooks.beforeCommit) hooks.beforeCommit();
     fs::rename(temp, target);

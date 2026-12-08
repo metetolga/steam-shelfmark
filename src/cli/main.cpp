@@ -89,8 +89,7 @@ int cmdVerify(const AppInfoFile& f) {
     }
     if (f.hasBinaryHash() && sha1(e.rawBlob) != e.binaryHash) badBinary.push_back(e.appId);
   }
-  if (f.hasBinaryHash())
-    reportMatches("binary hash (SHA-1 of blob as stored) ", f.apps.size(), badBinary);
+  if (f.hasBinaryHash()) reportMatches("binary hash (SHA-1 of blob as stored) ", f.apps.size(), badBinary);
   // Informational: on real files only part of the stored text hashes are
   // reproducible from the binary data (see CLAUDE.md), so this doesn't fail verify.
   reportMatches("text hash   (SHA-1 of hashtext output)", f.apps.size(), badText);
@@ -106,15 +105,15 @@ int cmdHeader(const AppInfoFile& f, const AppEntry& e) {
             << "lastUpdated:   " << e.lastUpdated << "\n"
             << "changeNumber:  " << e.changeNumber << "\n"
             << "picsToken:     " << (e.picsToken ? "set" : "0") << "\n"  // a secret: don't print it
-            << "text hash:     " << toHex(e.textHash) << (textNow == e.textHash ? "  (= recomputed)" : "  (recomputed: " + toHex(textNow) + ")") << "\n";
+            << "text hash:     " << toHex(e.textHash)
+            << (textNow == e.textHash ? "  (= recomputed)" : "  (recomputed: " + toHex(textNow) + ")") << "\n";
   if (f.hasBinaryHash())
     std::cout << "binary hash:   " << toHex(e.binaryHash)
               << (sha1(e.rawBlob) == e.binaryHash ? "  (= SHA-1 of blob)" : "  (MISMATCH)") << "\n";
   return 0;
 }
 
-int cmdRoundtrip(const std::vector<std::uint8_t>& original, const AppInfoFile& f,
-                 const std::optional<fs::path>& out) {
+int cmdRoundtrip(const std::vector<std::uint8_t>& original, const AppInfoFile& f, const std::optional<fs::path>& out) {
   const auto encoded = f.serialize();
   if (out) {
     if (fs::exists(*out) && fs::equivalent(*out, defaultAppInfoPath()))
@@ -127,12 +126,10 @@ int cmdRoundtrip(const std::vector<std::uint8_t>& original, const AppInfoFile& f
     return 0;
   }
   const auto mm = std::mismatch(original.begin(), original.end(), encoded.begin(), encoded.end());
-  std::cout << "round-trip MISMATCH: original " << original.size() << " bytes, re-encoded "
-            << encoded.size() << " bytes, first difference at offset "
-            << std::distance(original.begin(), mm.first) << "\n";
+  std::cout << "round-trip MISMATCH: original " << original.size() << " bytes, re-encoded " << encoded.size()
+            << " bytes, first difference at offset " << std::distance(original.begin(), mm.first) << "\n";
   return 1;
 }
-
 
 // ---------------------------------------------------------------------------
 // Command table
@@ -179,8 +176,7 @@ std::uint32_t appIdArg(const Invocation& in) {
 }
 
 const Command kCommands[] = {
-    {"set-name", "<appid> <name>", 2, 2, kDryRun | kSaveOnly, Section::Rename,
-     "save and apply a new display name",
+    {"set-name", "<appid> <name>", 2, 2, kDryRun | kSaveOnly, Section::Rename, "save and apply a new display name",
      "Saves the name to the saved-edits file, then writes it into appinfo.vdf.\n"
      "The first time, the name Steam had is recorded so `remove` can restore it.\n"
      "A name starting with '-' needs `--` before it: set-name 70 -- \"-Half-Life-\"\n"
@@ -193,16 +189,14 @@ const Command kCommands[] = {
      "still shows its name. \"ZZZ ...\" moves it to the end of the list.\n"
      "--save-only works as for set-name.",
      [](const Invocation& in) { return cli::cmdSet(in.ctx, appIdArg(in), shelfmark::Field::SortAs, in.args.pos[1]); }},
-    {"apply", "", 0, 0, kDryRun | kWhenQuits, Section::Rename,
-     "re-apply every saved edit (after Steam overwrote them)",
+    {"apply", "", 0, 0, kDryRun | kWhenQuits, Section::Rename, "re-apply every saved edit (after Steam overwrote them)",
      "Writes every saved edit into appinfo.vdf in one go. Steam replaces an app's\n"
      "data when Valve updates it; run this after that happens. Apps already\n"
      "edited are left alone. Exits 1 if any app could not be edited.\n"
      "--when-steam-quits waits until Steam has quit (and finished writing\n"
      "appinfo.vdf), then applies: start it, then quit Steam.",
      [](const Invocation& in) { return cli::cmdApply(in.ctx); }},
-    {"list-overrides", "", 0, 0, 0, Section::Rename,
-     "saved edits and whether appinfo.vdf has them now",
+    {"list-overrides", "", 0, 0, 0, Section::Rename, "saved edits and whether appinfo.vdf has them now",
      "Shows each saved edit, the original it replaced, and its status:\n"
      "active, overwritten by Steam (run apply), or not in appinfo.vdf.",
      [](const Invocation& in) { return cli::cmdListOverrides(in.ctx); }},
@@ -217,14 +211,12 @@ const Command kCommands[] = {
        if (!f.name && !f.sortas) f = {.name = true, .sortas = true};
        return cli::cmdRemove(in.ctx, appIdArg(in), f);
      }},
-    {"backups", "", 0, 0, 0, Section::Rename,
-     "list appinfo.vdf backups and how to restore one",
+    {"backups", "", 0, 0, 0, Section::Rename, "list appinfo.vdf backups and how to restore one",
      "Every write backs up appinfo.vdf first. Backups of Steam's own file go to\n"
      "~/Library/Application Support/steam-shelfmark/backups/; a file given with\n"
      "-f is backed up next to itself. The newest 10 are kept.",
      nullptr, [](const Args& args) { return cli::cmdBackups(args.appinfoPath); }},
-    {"list", "[filter]", 0, 1, kGames, Section::Inspect,
-     "app IDs and names (case-insensitive filter)",
+    {"list", "[filter]", 0, 1, kGames, Section::Inspect, "app IDs and names (case-insensitive filter)",
      "appinfo.vdf also lists tools, configs, DLC and other apps; --games shows\n"
      "only games and demos.",
      [](const Invocation& in) {
@@ -243,16 +235,13 @@ const Command kCommands[] = {
      }},
     {"info", "", 0, 0, 0, Section::Inspect, "format version, app count, string table size", "",
      [](const Invocation& in) { return cmdInfo(in.file, in.args.appinfoPath); }},
-    {"header", "<appid>", 1, 1, 0, Section::Diagnostics,
-     "an entry's header fields and stored vs recomputed hashes", "",
+    {"header", "<appid>", 1, 1, 0, Section::Diagnostics, "an entry's header fields and stored vs recomputed hashes", "",
      [](const Invocation& in) { return cmdHeader(in.file, requireApp(in.file, appIdArg(in))); }},
-    {"verify", "", 0, 0, 0, Section::Diagnostics,
-     "recompute every entry's hashes and compare them to the stored ones",
+    {"verify", "", 0, 0, 0, Section::Diagnostics, "recompute every entry's hashes and compare them to the stored ones",
      "Fails if a binary hash doesn't match. Text hashes are informational:\n"
      "Steam's own ones often can't be reproduced.",
      [](const Invocation& in) { return cmdVerify(in.file); }},
-    {"hashtext", "<appid>", 1, 1, 0, Section::Diagnostics,
-     "the exact text whose SHA-1 is the entry's text hash", "",
+    {"hashtext", "<appid>", 1, 1, 0, Section::Diagnostics, "the exact text whose SHA-1 is the entry's text hash", "",
      [](const Invocation& in) {
        std::cout << textVdfForHash(requireApp(in.file, appIdArg(in)).data);
        return kExitOk;
@@ -319,7 +308,8 @@ void printHelp(std::ostream& out) {
   for (const auto& [section, title] : sections) {
     out << "\n" << title << ":\n";
     for (const auto& c : kCommands)
-      if (c.section == section) out << "  " << left(c) << std::string(width + 2 - left(c).size(), ' ') << c.summary << "\n";
+      if (c.section == section)
+        out << "  " << left(c) << std::string(width + 2 - left(c).size(), ' ') << c.summary << "\n";
   }
   out << "\nOptions:\n"
          "  --dry-run                  show what would change, write nothing\n"
@@ -383,21 +373,36 @@ int run(std::span<char*> argv) {
       return raw[++i];
     };
     if (endOfOptions || a == "-" || !a.starts_with("-")) {
-      if (!command) command = a;
-      else args.pos.push_back(a);
-    } else if (a == "--") endOfOptions = true;
-    else if (a == "-f" || a == "--file") args.appinfoPath = value("a path to appinfo.vdf"), args.appinfoGiven = true;
-    else if (a == "--overrides") args.overridesPath = value("a path to the saved-edits file");
-    else if (a == "--out") args.out = value("a path");
-    else if (a == "--dry-run") args.dryRun = true;
-    else if (a == "--save-only") args.saveOnly = true;
-    else if (a == "--games") args.games = true;
-    else if (a == "--when-steam-quits") args.whenSteamQuits = true;
-    else if (a == "--name") args.name = true;
-    else if (a == "--sortas") args.sortas = true;
-    else if (a == "-h" || a == "--help") help = true;
-    else if (a == "--version") version = true;
-    else throw UsageError("unknown option " + a);
+      if (!command)
+        command = a;
+      else
+        args.pos.push_back(a);
+    } else if (a == "--")
+      endOfOptions = true;
+    else if (a == "-f" || a == "--file")
+      args.appinfoPath = value("a path to appinfo.vdf"), args.appinfoGiven = true;
+    else if (a == "--overrides")
+      args.overridesPath = value("a path to the saved-edits file");
+    else if (a == "--out")
+      args.out = value("a path");
+    else if (a == "--dry-run")
+      args.dryRun = true;
+    else if (a == "--save-only")
+      args.saveOnly = true;
+    else if (a == "--games")
+      args.games = true;
+    else if (a == "--when-steam-quits")
+      args.whenSteamQuits = true;
+    else if (a == "--name")
+      args.name = true;
+    else if (a == "--sortas")
+      args.sortas = true;
+    else if (a == "-h" || a == "--help")
+      help = true;
+    else if (a == "--version")
+      version = true;
+    else
+      throw UsageError("unknown option " + a);
   }
 
   if (version || command == "version") {
@@ -446,8 +451,8 @@ int run(std::span<char*> argv) {
   if (args.overridesPath) paths.overrides = *args.overridesPath;
   shelfmark::Session session = shelfmark::Session::open(paths);
   if (!session.status().ok()) cli::fail(session.status(), args.appinfoGiven);
-  cli::Context ctx{.session = session, .dryRun = args.dryRun, .saveOnly = args.saveOnly,
-                   .whenSteamQuits = args.whenSteamQuits};
+  cli::Context ctx{
+      .session = session, .dryRun = args.dryRun, .saveOnly = args.saveOnly, .whenSteamQuits = args.whenSteamQuits};
   return c->run({.command = c->name, .args = args, .bytes = session.bytes(), .file = session.file(), .ctx = ctx});
 }
 

@@ -67,8 +67,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       observers.append(workspace.addObserver(forName: name, object: nil, queue: .main, using: check))
     }
     // Coming back to the app: Steam (or the CLI) may have changed appinfo.vdf.
-    observers.append(NotificationCenter.default.addObserver(
-      forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+    observers.append(
+      NotificationCenter.default.addObserver(
+        forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+      ) { _ in
         Task { @MainActor in
           model.refresh()
           await model.checkSteam()

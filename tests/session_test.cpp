@@ -423,12 +423,12 @@ void testLibrary() {
     writeFile(p, {});
   };
   touch(steam / "userdata" / "111" / "config" / "librarycache" / "70.json");
-  touch(steam / "userdata" / "111" / "config" / "librarycache" / "abc.json");    // not an app id
-  touch(steam / "userdata" / "111" / "config" / "librarycache" / "0.json");      // not an app id
-  touch(steam / "userdata" / "111" / "config" / "librarycache" / "380.txt");     // not .json
-  touch(steam / "userdata" / "111" / "config" / "librarycache" / "12x.json");    // not a number
-  touch(steam / "userdata" / "222" / "config" / "librarycache" / "7.json");      // a second account
-  fs::create_directories(steam / "userdata" / "333");                            // an account without one
+  touch(steam / "userdata" / "111" / "config" / "librarycache" / "abc.json");  // not an app id
+  touch(steam / "userdata" / "111" / "config" / "librarycache" / "0.json");    // not an app id
+  touch(steam / "userdata" / "111" / "config" / "librarycache" / "380.txt");   // not .json
+  touch(steam / "userdata" / "111" / "config" / "librarycache" / "12x.json");  // not a number
+  touch(steam / "userdata" / "222" / "config" / "librarycache" / "7.json");    // a second account
+  fs::create_directories(steam / "userdata" / "333");                          // an account without one
   CHECK(appsOpenedInLibrary(vdf) == (std::set<std::uint32_t>{7, 70}));
   CHECK(s.knowsLibrary());
   std::vector<std::uint32_t> opened;
@@ -521,7 +521,8 @@ void testBackupPolicy() {
   CHECK(!isSteamsAppinfo(d.root / "appinfo.vdf"));
   const Paths p = d.paths();
   Session s = Session::open(p);
-  for (int i = 0; i < 12; ++i) CHECK(s.setField(70, Field::Name, "HL " + std::to_string(i), WriteMode::Apply).status.ok());
+  for (int i = 0; i < 12; ++i)
+    CHECK(s.setField(70, Field::Name, "HL " + std::to_string(i), WriteMode::Apply).status.ok());
   CHECK(backupsIn(d.root) == kBackupsKept);
 }
 

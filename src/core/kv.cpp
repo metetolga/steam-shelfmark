@@ -15,8 +15,7 @@ using detail::ByteReader;
 using detail::ByteWriter;
 
 bool isTerminator(std::uint8_t t) {
-  return t == static_cast<std::uint8_t>(KvType::End) ||
-         t == static_cast<std::uint8_t>(KvType::EndAlt);
+  return t == static_cast<std::uint8_t>(KvType::End) || t == static_cast<std::uint8_t>(KvType::EndAlt);
 }
 
 // Real entries nest about 6 objects deep; a corrupt or crafted file could nest
@@ -171,10 +170,14 @@ T loadRaw(const std::string& bytes) {
 
 const char* typeName(KvType t) {
   switch (t) {
-    case KvType::Pointer: return "pointer";
-    case KvType::WideString: return "wide string";
-    case KvType::Color: return "color";
-    default: return "unknown";
+    case KvType::Pointer:
+      return "pointer";
+    case KvType::WideString:
+      return "wide string";
+    case KvType::Color:
+      return "color";
+    default:
+      return "unknown";
   }
 }
 
@@ -186,11 +189,16 @@ const char* typeName(KvType t) {
 // with a clear message instead of a guessed hash.
 std::string leafText(const KvNode& n) {
   switch (n.type) {
-    case KvType::String: return n.value;
-    case KvType::Int32: return std::to_string(loadRaw<std::uint32_t>(n.value));
-    case KvType::Float32: return std::to_string(loadRaw<float>(n.value));
-    case KvType::UInt64: return std::to_string(loadRaw<std::uint64_t>(n.value));
-    case KvType::Int64: return std::to_string(loadRaw<std::int64_t>(n.value));
+    case KvType::String:
+      return n.value;
+    case KvType::Int32:
+      return std::to_string(loadRaw<std::uint32_t>(n.value));
+    case KvType::Float32:
+      return std::to_string(loadRaw<float>(n.value));
+    case KvType::UInt64:
+      return std::to_string(loadRaw<std::uint64_t>(n.value));
+    case KvType::Int64:
+      return std::to_string(loadRaw<std::int64_t>(n.value));
     default:
       throw std::runtime_error("can't compute this app's text hash: its key \"" + n.key + "\" holds a " +
                                typeName(n.type) + " value, which steam-shelfmark doesn't support");
@@ -227,9 +235,7 @@ KvNode* KvNode::child(std::string_view k) {
   return nullptr;
 }
 
-const KvNode* KvNode::child(std::string_view k) const {
-  return const_cast<KvNode*>(this)->child(k);
-}
+const KvNode* KvNode::child(std::string_view k) const { return const_cast<KvNode*>(this)->child(k); }
 
 KvNode* KvNode::findPath(std::initializer_list<std::string_view> path) {
   KvNode* cur = this;

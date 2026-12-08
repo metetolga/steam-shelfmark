@@ -34,22 +34,27 @@ struct ContentView: View {
           ForEach(LibraryModel.Filter.allCases) { Text($0.rawValue).tag($0) }
         }
         .pickerStyle(.segmented)
-        .help(model.knowsLibrary
-              ? "Games: the games in your Steam library (a game appears once you've opened its page in Steam's library). Edited: the ones you changed."
-              : "Games: every game and demo Steam has information about. Edited: the ones you changed.")
+        .help(
+          model.knowsLibrary
+            ? "Games: the games in your Steam library (a game appears once you've opened its page in Steam's library). Edited: the ones you changed."
+            : "Games: every game and demo Steam has information about. Edited: the ones you changed.")
       }
       ToolbarItem {
         let targets = model.restorable(selection)
         Button("Restore Original", systemImage: "arrow.uturn.backward") { model.requestRestore(selection) }
           .disabled(targets.isEmpty)
-          .help(targets.count > 1 ? "Restore the originals of the \(targets.count) selected games"
-                                  : "Restore the selected game's original name and sort-as")
+          .help(
+            targets.count > 1
+              ? "Restore the originals of the \(targets.count) selected games"
+              : "Restore the selected game's original name and sort-as")
       }
       ToolbarItem {
         Button("Apply Now", systemImage: "square.and.arrow.down") { model.applyNow() }
           .disabled(model.waitingCount == 0 || model.steamRunning)
-          .help(model.steamRunning ? "Steam is running: edits go in automatically when it quits."
-                                   : "Write the waiting edits into Steam's library.")
+          .help(
+            model.steamRunning
+              ? "Steam is running: edits go in automatically when it quits."
+              : "Write the waiting edits into Steam's library.")
       }
     }
   }
@@ -93,16 +98,19 @@ struct ContentView: View {
         }
       }
     }
-    .confirmationDialog(model.restoreRequest?.title ?? "", isPresented: Binding(
-      get: { model.restoreRequest != nil },
-      set: { if !$0 { model.restoreRequest = nil } })
+    .confirmationDialog(
+      model.restoreRequest?.title ?? "",
+      isPresented: Binding(
+        get: { model.restoreRequest != nil },
+        set: { if !$0 { model.restoreRequest = nil } })
     ) {
       Button("Restore", role: .destructive) { model.confirmRestore() }
       Button("Cancel", role: .cancel) { model.restoreRequest = nil }
     } message: {
-      Text(model.steamRunning
-           ? "Their names and sort-as go back to what Steam had, once Steam quits."
-           : "Their names and sort-as go back to what Steam had.")
+      Text(
+        model.steamRunning
+          ? "Their names and sort-as go back to what Steam had, once Steam quits."
+          : "Their names and sort-as go back to what Steam had.")
     }
   }
 
@@ -192,8 +200,10 @@ struct StatusLabel: View {
       case .pending:
         Label("Waiting for Steam to quit", systemImage: "clock")
           .foregroundStyle(.orange)
-          .help("Steam shows \"\(game.name)\" until it quits; then this edit goes in."
-                + (edit.restoreQueued ? " The original \(edit.restoreName ? "name" : "sort-as") comes back then too." : ""))
+          .help(
+            "Steam shows \"\(game.name)\" until it quits; then this edit goes in."
+              + (edit.restoreQueued
+                ? " The original \(edit.restoreName ? "name" : "sort-as") comes back then too." : ""))
       case .active:
         Label("Edited", systemImage: "checkmark.circle")
           .foregroundStyle(.green)

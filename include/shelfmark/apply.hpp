@@ -59,7 +59,6 @@ struct RevertFields {
 // saved one, or the earlier one a pending edit replaces; so a
 // newer value from Valve is never clobbered) and its original is recorded.
 // A recorded "no sortas" removes the sortas. Returns true if `file` changed.
-bool revertOverride(appinfo::AppInfoFile& file, std::uint32_t appId, const AppOverride& ov,
-                    RevertFields fields = {});
+bool revertOverride(appinfo::AppInfoFile& file, std::uint32_t appId, const AppOverride& ov, RevertFields fields = {});
 
 }  // namespace shelfmark

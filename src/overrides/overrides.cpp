@@ -12,9 +12,7 @@ namespace {
 using nlohmann::json;
 using nlohmann::ordered_json;
 
-[[noreturn]] void fail(const std::string& where, const std::string& what) {
-  throw OverridesError(where + ": " + what);
-}
+[[noreturn]] void fail(const std::string& where, const std::string& what) { throw OverridesError(where + ": " + what); }
 
 std::uint32_t parseAppId(const std::string& key) {
   std::uint32_t id = 0;
@@ -78,9 +76,12 @@ AppOverride parseApp(const json& obj, const std::string& where, int version) {
   if (const auto it = obj.find("restore"); it != obj.end()) {
     if (!it->is_array()) fail(where + "/restore", "must be a list of \"name\" and/or \"sortas\"");
     for (const auto& f : *it) {
-      if (f == "name" && a.name) a.restoreName = true;
-      else if (f == "sortas" && a.sortas) a.restoreSortas = true;
-      else fail(where + "/restore", "can only list \"name\" and \"sortas\", and only fields this entry has");
+      if (f == "name" && a.name)
+        a.restoreName = true;
+      else if (f == "sortas" && a.sortas)
+        a.restoreSortas = true;
+      else
+        fail(where + "/restore", "can only list \"name\" and \"sortas\", and only fields this entry has");
     }
   }
   if (const auto it = obj.find("replaces"); it != obj.end()) {
@@ -142,7 +143,9 @@ Overrides Overrides::load(const std::filesystem::path& path) {
 }
 
 std::string Overrides::toJson() const {
-  auto original = [](const Original& o) -> ordered_json { return o.value ? ordered_json(*o.value) : ordered_json(nullptr); };
+  auto original = [](const Original& o) -> ordered_json {
+    return o.value ? ordered_json(*o.value) : ordered_json(nullptr);
+  };
 
   ordered_json apps = ordered_json::object();
   for (const auto& [id, a] : this->apps) {

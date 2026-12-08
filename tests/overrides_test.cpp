@@ -77,7 +77,8 @@ void testParse() {
   CHECK(Overrides::parse(R"({"version":1})").apps.empty());
 
   // A version-1 file (0.1.x) reads fine and is written back as version 3.
-  const auto v1 = Overrides::parse(R"({"version": 1, "apps": {"70": {"name": "X", "original": {"name": "Half-Life"}}}})");
+  const auto v1 =
+      Overrides::parse(R"({"version": 1, "apps": {"70": {"name": "X", "original": {"name": "Half-Life"}}}})");
   CHECK(v1.apps.at(70).name == "X" && !v1.apps.at(70).pending);
   CHECK(v1.toJson().find("\"version\": 3") != std::string::npos);
   CHECK(Overrides::parse(R"({"version":1,"apps":{}})").apps.empty());

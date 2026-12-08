@@ -27,8 +27,8 @@ bool isOurs(const std::optional<std::string>& current, const std::string& ours,
 
 // Keeps `original` up to date with what Steam has in the file (see apply.hpp).
 // Returns true if it changed.
-bool trackOriginal(Original& original, const std::optional<std::string>& current,
-                   const std::string& ours, const std::optional<std::string>& replaces) {
+bool trackOriginal(Original& original, const std::optional<std::string>& current, const std::string& ours,
+                   const std::optional<std::string>& replaces) {
   if (isOurs(current, ours, replaces)) return false;
   if (!original.recorded || current != original.value) {
     original.recorded = true;

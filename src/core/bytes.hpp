@@ -106,9 +106,7 @@ class ByteWriter {
 
   void bytes(std::span<const std::uint8_t> s) { buf_.insert(buf_.end(), s.begin(), s.end()); }
 
-  void raw(const std::string& s) {
-    buf_.insert(buf_.end(), s.begin(), s.end());
-  }
+  void raw(const std::string& s) { buf_.insert(buf_.end(), s.begin(), s.end()); }
 
   void cstring(const std::string& s) {
     raw(s);

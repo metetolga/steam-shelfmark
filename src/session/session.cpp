@@ -6,8 +6,8 @@
 #include <algorithm>
 #include <cctype>
 #include <cerrno>
-#include <cstring>
 #include <chrono>
+#include <cstring>
 #include <set>
 #include <stdexcept>
 #include <thread>
@@ -106,10 +106,10 @@ Session Session::open(const Paths& paths) noexcept {
     std::error_code ec;
     if (!fs::exists(p, ec)) {
       const bool isDefault = !p.empty() && p == defaultAppInfoPath();
-      s.status_ = {ErrorCode::AppinfoMissing,
-                   isDefault ? "Steam's appinfo.vdf not found at " + p.string() +
-                                   "\nIs Steam installed, and has it been started at least once?"
-                             : "no such file: " + p.string()};
+      const std::string message = isDefault ? "Steam's appinfo.vdf not found at " + p.string() +
+                                                  "\nIs Steam installed, and has it been started at least once?"
+                                            : "no such file: " + p.string();
+      s.status_ = {ErrorCode::AppinfoMissing, message};
       return s;
     }
     if (fs::is_directory(p, ec)) {
@@ -173,7 +173,7 @@ Status Session::reload() noexcept {
   struct R {
     Status status;
   };
-  return guarded<R>([&](R&) {
+  const R r = guarded<R>([&](R&) {
     if (status_.code != ErrorCode::None && status_.code != ErrorCode::AppinfoInvalid) {
       *this = open(paths_);  // e.g. the file was missing at open
       if (!status_.ok()) throw Failure(status_.code, status_.message);
@@ -181,14 +181,15 @@ Status Session::reload() noexcept {
     }
     refreshFromDisk();
     status_ = {};
-  }).status;
+  });
+  return r.status;
 }
 
 bool isGameType(std::string_view type) noexcept {
   auto equalsIgnoringCase = [&](std::string_view word) {
-    return type.size() == word.size() &&
-           std::equal(type.begin(), type.end(), word.begin(),
-                      [](char a, char b) { return std::tolower(static_cast<unsigned char>(a)) == b; });
+    return type.size() == word.size() && std::equal(type.begin(), type.end(), word.begin(), [](char a, char b) {
+             return std::tolower(static_cast<unsigned char>(a)) == b;
+           });
   };
   return equalsIgnoringCase("game") || equalsIgnoringCase("demo");
 }
@@ -296,8 +297,7 @@ struct Writer {
   BackupPolicy backupPolicy() const { return {.dir = backupDirFor(paths.appinfo), .keep = kBackupsKept}; }
 
   Overrides loadOverrides() const {
-    if (paths.overrides.empty())
-      throw Failure(ErrorCode::OverridesInvalid, "no saved-edits file: HOME is not set");
+    if (paths.overrides.empty()) throw Failure(ErrorCode::OverridesInvalid, "no saved-edits file: HOME is not set");
     return Overrides::load(paths.overrides);
   }
 
@@ -354,11 +354,11 @@ struct Writer {
     };
     auto writeAppinfo = [&] {
       try {
-        w.backup = safeReplace(
-            paths.appinfo, bytes,
-            {.validate = [&](std::span<const std::uint8_t> written) { checkEncoding(*edited, written); },
-             .beforeCommit = [&] { requireSteamStopped(); }},
-            backupPolicy());
+        w.backup =
+            safeReplace(paths.appinfo, bytes,
+                        {.validate = [&](std::span<const std::uint8_t> written) { checkEncoding(*edited, written); },
+                         .beforeCommit = [&] { requireSteamStopped(); }},
+                        backupPolicy());
       } catch (const Failure&) {
         throw;  // Steam started meanwhile
       } catch (const std::exception& e) {
@@ -389,7 +389,8 @@ SetResult Session::setField(std::uint32_t appId, Field field, const std::string&
     const auto lock = lockForWriting(mode);
     refreshFromDisk();
     r.appId = appId;
-    if (!file_.find(appId)) throw Failure(ErrorCode::UnknownApp, "app " + std::to_string(appId) + " is not in appinfo.vdf");
+    if (!file_.find(appId))
+      throw Failure(ErrorCode::UnknownApp, "app " + std::to_string(appId) + " is not in appinfo.vdf");
     r.nameBefore = commonString(file_, appId, "name");
 
     const Writer writer{paths_, isSteamsOwnFile()};
@@ -406,11 +407,15 @@ SetResult Session::setField(std::uint32_t appId, Field field, const std::string&
     // one a pending edit already replaces), remember it: it's not Valve's, so
     // it must never become the recorded original.
     const auto current = commonString(file_, appId, key(field));
-    if (ours && current == *ours && *ours != value) replaces = ours;
-    else if (!(replaces && current == *replaces && *replaces != value)) replaces.reset();
+    if (ours && current == *ours && *ours != value)
+      replaces = ours;
+    else if (!(replaces && current == *replaces && *replaces != value))
+      replaces.reset();
     ours = value;
-    if (field == Field::Name) ov.restoreName = false;
-    else ov.restoreSortas = false;
+    if (field == Field::Name)
+      ov.restoreName = false;
+    else
+      ov.restoreSortas = false;
     const auto keepReplacesName = ov.replacesName, keepReplacesSortas = ov.replacesSortas;
     // SaveOnly runs on a scratch copy: restores queued for the other field
     // must survive it, so they're set aside and put back.
@@ -457,8 +462,12 @@ ApplyResult Session::applyAll(WriteMode mode) noexcept {
 
     std::set<std::uint32_t> changed;
     for (const auto& a : report.apps) {
-      AppliedApp out{.appId = a.appId, .status = a.status, .nameAfter = commonString(edited, a.appId, "name"),
-                     .error = a.error, .originalUpdated = a.originalUpdated, .restored = a.restored,
+      AppliedApp out{.appId = a.appId,
+                     .status = a.status,
+                     .nameAfter = commonString(edited, a.appId, "name"),
+                     .error = a.error,
+                     .originalUpdated = a.originalUpdated,
+                     .restored = a.restored,
                      .dropped = a.dropped};
       switch (a.status) {
         case ApplyStatus::Applied:
@@ -466,9 +475,15 @@ ApplyResult Session::applyAll(WriteMode mode) noexcept {
           changed.insert(a.appId);
           out.changes = diffFields(file_, edited, a.appId);
           break;
-        case ApplyStatus::AlreadyApplied: ++r.alreadyApplied; break;
-        case ApplyStatus::MissingApp: ++r.missing; break;
-        case ApplyStatus::Failed: ++r.failed; break;
+        case ApplyStatus::AlreadyApplied:
+          ++r.alreadyApplied;
+          break;
+        case ApplyStatus::MissingApp:
+          ++r.missing;
+          break;
+        case ApplyStatus::Failed:
+          ++r.failed;
+          break;
       }
       if (const auto it = all.apps.find(a.appId); it != all.apps.end()) {
         out.originalName = it->second.originalName;
@@ -498,11 +513,11 @@ OverridesListing Session::listOverrides() const noexcept {
     for (const auto& a : applyOverrides(probeFile, probe).apps) {
       const AppOverride& saved = all.apps.at(a.appId);
       OverrideRow row{.appId = a.appId,
-                      .state = saved.pending                            ? OverrideState::Pending
+                      .state = saved.pending                             ? OverrideState::Pending
                                : a.status == ApplyStatus::AlreadyApplied ? OverrideState::Active
-                               : a.status == ApplyStatus::Applied      ? OverrideState::Overwritten
-                               : a.status == ApplyStatus::MissingApp   ? OverrideState::MissingApp
-                                                                       : OverrideState::Error,
+                               : a.status == ApplyStatus::Applied        ? OverrideState::Overwritten
+                               : a.status == ApplyStatus::MissingApp     ? OverrideState::MissingApp
+                                                                         : OverrideState::Error,
                       .error = a.error,
                       .nameNow = commonString(file_, a.appId, "name"),
                       .sortasNow = commonString(file_, a.appId, "sortas"),
@@ -517,8 +532,8 @@ namespace {
 // remove's work for one app: reverts its fields in `edited` (where the file
 // still has our value) and updates its saved edit in `all`. `before` is the
 // file as read. Returns true if `edited` changed.
-bool revertApp(const AppInfoFile& before, AppInfoFile& edited, Overrides& all, std::uint32_t appId,
-               RevertFields fields, WriteMode mode, RemoveResult& r) {
+bool revertApp(const AppInfoFile& before, AppInfoFile& edited, Overrides& all, std::uint32_t appId, RevertFields fields,
+               WriteMode mode, RemoveResult& r) {
   r.appId = appId;
   const std::string id = std::to_string(appId);
   if (!all.apps.contains(appId)) throw Failure(ErrorCode::NoSavedEdit, "no saved edit for app " + id);
@@ -545,8 +560,8 @@ bool revertApp(const AppInfoFile& before, AppInfoFile& edited, Overrides& all, s
     // still has our value and an original is recorded ("no sortas" counts).
     // "Our value" includes an earlier one a pending edit replaces.
     const bool ourValue = out.before == ours || (replaces && out.before == replaces);
-    const bool restorable = r.appInFile && ourValue && original.recorded &&
-                            (f == Field::SortAs || original.value.has_value());
+    const bool restorable =
+        r.appInFile && ourValue && original.recorded && (f == Field::SortAs || original.value.has_value());
     if (mode == WriteMode::SaveOnly && restorable) {
       out.outcome = RevertOutcome::RestorePending;
       out.after = out.before;
@@ -556,11 +571,11 @@ bool revertApp(const AppInfoFile& before, AppInfoFile& edited, Overrides& all, s
       r.fields.push_back(std::move(out));
       return;
     }
-    out.outcome = out.before != out.after       ? RevertOutcome::Restored
-                  : !r.appInFile                ? RevertOutcome::Forgotten
-                  : !ourValue && wasPending     ? RevertOutcome::NeverApplied
-                  : !ourValue                   ? RevertOutcome::SteamReplaced
-                                                : RevertOutcome::OriginalUnknown;
+    out.outcome = out.before != out.after   ? RevertOutcome::Restored
+                  : !r.appInFile            ? RevertOutcome::Forgotten
+                  : !ourValue && wasPending ? RevertOutcome::NeverApplied
+                  : !ourValue               ? RevertOutcome::SteamReplaced
+                                            : RevertOutcome::OriginalUnknown;
     r.fields.push_back(std::move(out));
     ours.reset();
     original = {};
@@ -589,8 +604,7 @@ RemoveResult Session::remove(std::uint32_t appId, RevertFields fields, WriteMode
     AppInfoFile edited = file_;
     const bool changed = revertApp(file_, edited, all, appId, fields, mode, r);
     const bool writeAppinfo = changed && mode != WriteMode::SaveOnly;
-    writer.commit(file_, bytes_, writeAppinfo ? &edited : nullptr, {appId}, &all, /*appinfoFirst=*/true, mode,
-                  r.write);
+    writer.commit(file_, bytes_, writeAppinfo ? &edited : nullptr, {appId}, &all, /*appinfoFirst=*/true, mode, r.write);
   });
 }
 

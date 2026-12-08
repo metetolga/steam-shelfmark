@@ -3,9 +3,9 @@
 
 #include <charconv>
 #include <iomanip>
-#include <sstream>
 #include <iostream>
 #include <optional>
+#include <sstream>
 #include <stdexcept>
 
 #include "shelfmark/io.hpp"
@@ -33,7 +33,8 @@ std::string padded(const char* k) {
 
 // "  name:   "A" -> "B"" for each changed field.
 void printChanges(const std::vector<FieldChange>& changes) {
-  for (const auto& c : changes) std::cout << "  " << padded(key(c.field)) << show(c.before) << " -> " << show(c.after) << "\n";
+  for (const auto& c : changes)
+    std::cout << "  " << padded(key(c.field)) << show(c.before) << " -> " << show(c.after) << "\n";
 }
 
 void printAppended(const std::vector<std::string>& keys, std::size_t tableSizeBefore) {
@@ -65,8 +66,10 @@ void printWrite(const WriteResult& w, const Paths& paths) {
       std::cout << "backup " << w.backup.string() << "\n"
                 << "wrote " << paths.appinfo.string() << "\n";
   };
-  if (w.appinfoFirst) wrote(), saved();
-  else saved(), wrote();
+  if (w.appinfoFirst)
+    wrote(), saved();
+  else
+    saved(), wrote();
   if (w.pending) std::cout << kPendingNote;
 }
 
@@ -86,10 +89,14 @@ void failEarly(const Status& st) {
 
 const char* statusWord(ApplyStatus s) {
   switch (s) {
-    case ApplyStatus::Applied: return "applied";
-    case ApplyStatus::AlreadyApplied: return "already in effect";
-    case ApplyStatus::MissingApp: return "not in appinfo.vdf (kept)";
-    case ApplyStatus::Failed: return "FAILED";
+    case ApplyStatus::Applied:
+      return "applied";
+    case ApplyStatus::AlreadyApplied:
+      return "already in effect";
+    case ApplyStatus::MissingApp:
+      return "not in appinfo.vdf (kept)";
+    case ApplyStatus::Failed:
+      return "FAILED";
   }
   return "?";
 }
@@ -100,8 +107,8 @@ std::uint32_t parseAppId(std::string_view s) {
   std::uint32_t id = 0;
   const auto [p, ec] = std::from_chars(s.data(), s.data() + s.size(), id);
   if (s.empty() || ec != std::errc() || p != s.data() + s.size() || id == 0)
-    throw std::invalid_argument("'" + std::string(s) +
-                                "' is not an app id (a number like 1086940; find it with: steam-shelfmark list <name>)");
+    throw std::invalid_argument(
+        "'" + std::string(s) + "' is not an app id (a number like 1086940; find it with: steam-shelfmark list <name>)");
   return id;
 }
 
@@ -114,14 +121,17 @@ const AppEntry& requireApp(const AppInfoFile& f, std::uint32_t id) {
 void fail(const Status& status, bool appinfoGiven) {
   std::string msg = status.message;
   switch (status.code) {
-    case ErrorCode::UnknownApp: msg += "; find app ids with: steam-shelfmark list <name>"; break;
+    case ErrorCode::UnknownApp:
+      msg += "; find app ids with: steam-shelfmark list <name>";
+      break;
     case ErrorCode::NoSavedEdit:
       if (msg.starts_with("no saved edit for app")) msg += " (see list-overrides)";
       break;
     case ErrorCode::AppinfoMissing:
       if (!appinfoGiven) msg += " Use -f <path> to choose another file.";
       break;
-    default: break;
+    default:
+      break;
   }
   throw std::runtime_error(msg);
 }
@@ -167,9 +177,11 @@ int cmdApply(Context& ctx) {
     std::cout << "\n";
     printChanges(a.changes);
     if (a.status == ApplyStatus::Failed) std::cout << "  " << a.error << "\n";
-    if (a.restored) std::cout << (a.dropped ? "  restored the original; saved edit removed\n" : "  restored the original\n");
+    if (a.restored)
+      std::cout << (a.dropped ? "  restored the original; saved edit removed\n" : "  restored the original\n");
     if (a.originalUpdated && !a.dropped)
-      std::cout << "  recorded original: name " << show(a.originalName) << ", sortas " << show(a.originalSortas) << "\n";
+      std::cout << "  recorded original: name " << show(a.originalName) << ", sortas " << show(a.originalSortas)
+                << "\n";
   }
   printAppended(r.appendedKeys, tableBefore);
   std::cout << r.applied << " applied, " << r.alreadyApplied << " already in effect, " << r.missing
@@ -230,12 +242,18 @@ int cmdRemove(Context& ctx, std::uint32_t appId, RevertFields fields) {
       case RevertOutcome::Restored:
         std::cout << show(f.before) << " -> " << show(f.after) << " (original restored)\n";
         break;
-      case RevertOutcome::Forgotten: std::cout << "forgetting " << show(f.saved) << "\n"; break;
+      case RevertOutcome::Forgotten:
+        std::cout << "forgetting " << show(f.saved) << "\n";
+        break;
       case RevertOutcome::SteamReplaced:
         std::cout << "left as " << show(f.before) << " (Steam already replaced our value)\n";
         break;
-      case RevertOutcome::OriginalUnknown: std::cout << "left as " << show(f.before) << " (original unknown)\n"; break;
-      case RevertOutcome::NeverApplied: std::cout << "dropped the pending " << show(f.saved) << " (never applied)\n"; break;
+      case RevertOutcome::OriginalUnknown:
+        std::cout << "left as " << show(f.before) << " (original unknown)\n";
+        break;
+      case RevertOutcome::NeverApplied:
+        std::cout << "dropped the pending " << show(f.saved) << " (never applied)\n";
+        break;
       case RevertOutcome::RestorePending:
         std::cout << show(f.before) << " -> " << show(f.original) << " on the next apply (restore queued)\n";
         break;
@@ -267,7 +285,8 @@ int cmdBackups(const fs::path& appinfoPath) {
   if (isSteamsAppinfo(appinfoPath)) {
     const auto old = listBackups(appinfoPath.parent_path(), appinfoPath.filename().string());
     if (!old.empty())
-      std::cout << "\n" << old.size() << " older backup(s) next to appinfo.vdf, from earlier versions; delete with:\n"
+      std::cout << "\n"
+                << old.size() << " older backup(s) next to appinfo.vdf, from earlier versions; delete with:\n"
                 << "  rm \"" << appinfoPath.parent_path().string() << "\"/" << appinfoPath.filename().string()
                 << ".bak-*\n";
   }

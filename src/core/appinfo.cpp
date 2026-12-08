@@ -42,9 +42,15 @@ AppInfoFile AppInfoFile::parse(std::span<const std::uint8_t> bytes) {
 
   const auto magic = r.read<std::uint32_t>();
   switch (magic) {
-    case kMagicV27: f.version = 27; break;
-    case kMagicV28: f.version = 28; break;
-    case kMagicV29: f.version = 29; break;
+    case kMagicV27:
+      f.version = 27;
+      break;
+    case kMagicV28:
+      f.version = 28;
+      break;
+    case kMagicV29:
+      f.version = 29;
+      break;
     default: {
       char hex[11];
       std::snprintf(hex, sizeof hex, "0x%08x", magic);
@@ -147,9 +153,7 @@ AppEntry* AppInfoFile::find(std::uint32_t appId) {
   return it == apps.end() ? nullptr : &*it;
 }
 
-const AppEntry* AppInfoFile::find(std::uint32_t appId) const {
-  return const_cast<AppInfoFile*>(this)->find(appId);
-}
+const AppEntry* AppInfoFile::find(std::uint32_t appId) const { return const_cast<AppInfoFile*>(this)->find(appId); }
 
 namespace {
 
@@ -248,8 +252,7 @@ void checkEncoding(const AppInfoFile& expected, std::span<const std::uint8_t> by
   }
 }
 
-void checkOnlyAppsChanged(const AppInfoFile& before, const AppInfoFile& after,
-                          const std::set<std::uint32_t>& appIds) {
+void checkOnlyAppsChanged(const AppInfoFile& before, const AppInfoFile& after, const std::set<std::uint32_t>& appIds) {
   auto fail = [](const std::string& what) { throw std::logic_error("unexpected change: " + what); };
   if (after.version != before.version || after.universe != before.universe) fail("file header");
   if (after.stringTable.size() < before.stringTable.size() ||

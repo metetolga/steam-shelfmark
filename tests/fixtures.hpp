@@ -26,16 +26,34 @@ inline std::vector<std::uint8_t> makeBlob(bool indexed, const std::string& name,
                                           std::uint32_t typeIndex = 0, std::uint32_t sortasIndex = 5) {
   ByteWriter w;
   auto key = [&](std::uint32_t idx, const char* text) {
-    if (indexed) w.put(idx);
-    else w.cstring(text);
+    if (indexed)
+      w.put(idx);
+    else
+      w.cstring(text);
   };
-  w.put<std::uint8_t>(0x00); key(0, "appinfo");
-  w.put<std::uint8_t>(0x00); key(1, "common");
-  w.put<std::uint8_t>(0x01); key(2, "name"); w.cstring(name);
-  w.put<std::uint8_t>(0x02); key(3, "gameid"); w.put<std::int32_t>(4242);
-  w.put<std::uint8_t>(0x03); key(4, "rating"); w.put<float>(4.5f);
-  if (type) { w.put<std::uint8_t>(0x01); key(typeIndex, "type"); w.cstring(*type); }
-  if (sortas) { w.put<std::uint8_t>(0x01); key(sortasIndex, "sortas"); w.cstring(*sortas); }
+  w.put<std::uint8_t>(0x00);
+  key(0, "appinfo");
+  w.put<std::uint8_t>(0x00);
+  key(1, "common");
+  w.put<std::uint8_t>(0x01);
+  key(2, "name");
+  w.cstring(name);
+  w.put<std::uint8_t>(0x02);
+  key(3, "gameid");
+  w.put<std::int32_t>(4242);
+  w.put<std::uint8_t>(0x03);
+  key(4, "rating");
+  w.put<float>(4.5f);
+  if (type) {
+    w.put<std::uint8_t>(0x01);
+    key(typeIndex, "type");
+    w.cstring(*type);
+  }
+  if (sortas) {
+    w.put<std::uint8_t>(0x01);
+    key(sortasIndex, "sortas");
+    w.cstring(*sortas);
+  }
   w.put<std::uint8_t>(0x08);  // end common
   w.put<std::uint8_t>(0x08);  // end appinfo
   w.put<std::uint8_t>(0x08);  // end root
@@ -52,8 +70,7 @@ struct App {
 
 // `withSortasKey` forces "sortas" into the v29 string table even when no app
 // uses it (as after an edit was removed again).
-inline std::vector<std::uint8_t> makeFileWith(int version, const std::vector<App>& apps,
-                                              bool withSortasKey = false) {
+inline std::vector<std::uint8_t> makeFileWith(int version, const std::vector<App>& apps, bool withSortasKey = false) {
   using namespace appinfo;
   const bool indexed = version >= 29;
   auto keys = tableKeys;

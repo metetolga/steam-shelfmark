@@ -64,7 +64,7 @@ enum class WriteMode {
 
 // What was written (or, in a dry run, would be), in the order it happened.
 struct WriteResult {
-  bool nothingToDo = false;   // no file needed changing
+  bool nothingToDo = false;  // no file needed changing
   bool dryRun = false;
   bool savedOverrides = false;
   bool wroteAppinfo = false;
@@ -95,8 +95,8 @@ struct AppliedApp {
   std::vector<FieldChange> changes;
   std::string error;  // for ApplyStatus::Failed
   bool originalUpdated = false;
-  bool restored = false;  // a queued restore was carried out
-  bool dropped = false;   // ...and nothing was left of the saved edit
+  bool restored = false;                  // a queued restore was carried out
+  bool dropped = false;                   // ...and nothing was left of the saved edit
   Original originalName, originalSortas;  // as recorded after this apply
 };
 
@@ -133,12 +133,12 @@ struct OverridesListing {
 };
 
 enum class RevertOutcome {
-  Restored,        // the original is back in appinfo.vdf
-  SteamReplaced,   // appinfo.vdf no longer had our value; left as is
-  OriginalUnknown, // no original recorded; left as is
-  Forgotten,       // the app isn't in appinfo.vdf; only the saved edit is dropped
-  RestorePending,  // SaveOnly: the original is put back on the next apply
-  NeverApplied,    // the edit was still pending, never in appinfo.vdf: just dropped
+  Restored,         // the original is back in appinfo.vdf
+  SteamReplaced,    // appinfo.vdf no longer had our value; left as is
+  OriginalUnknown,  // no original recorded; left as is
+  Forgotten,        // the app isn't in appinfo.vdf; only the saved edit is dropped
+  RestorePending,   // SaveOnly: the original is put back on the next apply
+  NeverApplied,     // the edit was still pending, never in appinfo.vdf: just dropped
 };
 
 struct RevertedField {
@@ -180,7 +180,7 @@ struct GameRow {
   bool isGame = false;  // isGameType(type)
   bool hasSavedEdit = false;
   OverrideState editState = OverrideState::Active;  // meaningful if hasSavedEdit
-  bool openedInLibrary = false;  // see appsOpenedInLibrary (io.hpp)
+  bool openedInLibrary = false;                     // see appsOpenedInLibrary (io.hpp)
 };
 
 inline constexpr std::size_t kBackupsKept = 10;
@@ -247,8 +247,8 @@ class Session {
   const std::vector<std::uint8_t>& bytes() const { return bytes_; }
 
  private:
-  void refreshFromDisk();                                           // throws
-  std::optional<FileLock> lockForWriting(WriteMode mode) const;     // throws LockBusy
+  void refreshFromDisk();                                        // throws
+  std::optional<FileLock> lockForWriting(WriteMode mode) const;  // throws LockBusy
 
   Status status_;
   Paths paths_;

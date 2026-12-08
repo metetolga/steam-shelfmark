@@ -22,7 +22,6 @@ using detail::ByteWriter;
 
 namespace {
 
-
 void testSha1() {
   const std::string abc = "abc";
   const auto d = sha1({reinterpret_cast<const std::uint8_t*>(abc.data()), abc.size()});
@@ -62,13 +61,15 @@ void testTextVdfForHash() {
         "}\n");
 
   ByteWriter w;  // { "o" {}  "n" -1 }
-  w.put<std::uint8_t>(0x00); w.cstring("o"); w.put<std::uint8_t>(0x08);
-  w.put<std::uint8_t>(0x02); w.cstring("n"); w.put<std::int32_t>(-1);
+  w.put<std::uint8_t>(0x00);
+  w.cstring("o");
   w.put<std::uint8_t>(0x08);
-  CHECK(textVdfForHash(parseKv(w.take(), nullptr)) ==
-        "\"o\"\n{\n}\n\"n\"\t\t\"4294967295\"\n");
+  w.put<std::uint8_t>(0x02);
+  w.cstring("n");
+  w.put<std::int32_t>(-1);
+  w.put<std::uint8_t>(0x08);
+  CHECK(textVdfForHash(parseKv(w.take(), nullptr)) == "\"o\"\n{\n}\n\"n\"\t\t\"4294967295\"\n");
 }
-
 
 void testSetName(int version) {
   const auto bytes = makeFile(version);
@@ -169,15 +170,15 @@ void testSafeReplace() {
   const auto after = f.serialize();
 
   // Failed validation: original untouched, backup made, no temp file left.
-  CHECK(throws([&] {
-    shelfmark::safeReplace(target, after, {.validate = [](auto) { throw std::runtime_error("invalid"); }});
-  }, "invalid"));
+  CHECK(throws(
+      [&] { shelfmark::safeReplace(target, after, {.validate = [](auto) { throw std::runtime_error("invalid"); }}); },
+      "invalid"));
   CHECK(readFile(target) == before);
 
   // Failed beforeCommit (e.g. Steam started): same.
-  CHECK(throws([&] {
-    shelfmark::safeReplace(target, after, {.beforeCommit = [] { throw std::runtime_error("steam"); }});
-  }, "steam"));
+  CHECK(throws(
+      [&] { shelfmark::safeReplace(target, after, {.beforeCommit = [] { throw std::runtime_error("steam"); }}); },
+      "steam"));
   CHECK(readFile(target) == before);
 
   // Success: target replaced, permissions kept, backup holds the old bytes.
@@ -234,8 +235,8 @@ void testBackupPolicy() {
   // Ordering: same second, numeric suffixes (-10 after -2), newest first.
   const fs::path order = dir / "order";
   fs::create_directories(order);
-  for (const char* n : {"x.bak-20260101-000000", "x.bak-20260101-000000-2", "x.bak-20260101-000000-10",
-                        "x.bak-20251231-235959"})
+  for (const char* n :
+       {"x.bak-20260101-000000", "x.bak-20260101-000000-2", "x.bak-20260101-000000-10", "x.bak-20251231-235959"})
     writeFile(order / n, std::vector<std::uint8_t>{0});
   const auto sorted = shelfmark::listBackups(order, "x");
   CHECK(sorted.size() == 4);
@@ -259,9 +260,9 @@ void testAtomicWrite() {
   };
 
   // Validation fails on a new file: nothing is left behind.
-  CHECK(throws([&] {
-    shelfmark::atomicWrite(target, bytes(one), {.validate = [](auto) { throw std::runtime_error("bad"); }});
-  }, "bad"));
+  CHECK(throws(
+      [&] { shelfmark::atomicWrite(target, bytes(one), {.validate = [](auto) { throw std::runtime_error("bad"); }}); },
+      "bad"));
   CHECK(!fs::exists(target));
 
   shelfmark::atomicWrite(target, bytes(one));
@@ -326,7 +327,8 @@ void testRejectsGarbage() {
 void testKvLimits() {
   // An unknown type is named in hex.
   ByteWriter unknown;
-  unknown.put<std::uint8_t>(0x0c); unknown.cstring("x");
+  unknown.put<std::uint8_t>(0x0c);
+  unknown.cstring("x");
   CHECK(throws([&] { parseKv(unknown.take(), nullptr); }, "unknown KeyValues type 0x0c"));
 
   // Nesting: 64 objects deep is fine, 65 is refused (not a stack overflow).
@@ -342,7 +344,9 @@ void testKvLimits() {
 
   // A wide string parses and writes back, but has no text form for the hash.
   ByteWriter wide;
-  wide.put<std::uint8_t>(0x05); wide.cstring("title"); wide.wideCstring(std::string("H\0i\0", 4));
+  wide.put<std::uint8_t>(0x05);
+  wide.cstring("title");
+  wide.wideCstring(std::string("H\0i\0", 4));
   wide.put<std::uint8_t>(0x08);
   const auto bytes = wide.take();
   const auto root = parseKv(bytes, nullptr);

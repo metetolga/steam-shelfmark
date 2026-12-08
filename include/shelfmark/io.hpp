@@ -56,8 +56,7 @@ struct BackupPolicy {
 // After the write succeeds, older backups of the same file in that directory
 // beyond `policy.keep` are deleted; only names in exactly that pattern are
 // touched. `target` must exist. Returns the new backup's path.
-std::filesystem::path safeReplace(const std::filesystem::path& target,
-                                  std::span<const std::uint8_t> bytes,
+std::filesystem::path safeReplace(const std::filesystem::path& target, std::span<const std::uint8_t> bytes,
                                   const ReplaceHooks& hooks, const BackupPolicy& policy = {});
 
 // Backups of a file named `fileName` in `dir` (as safeReplace names them),

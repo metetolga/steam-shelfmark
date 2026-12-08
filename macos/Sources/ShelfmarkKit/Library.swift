@@ -33,8 +33,10 @@ public struct Game: Identifiable, Equatable, Sendable {
   /// nil: no saved edit for this app.
   public let edit: SavedEdit?
 
-  public init(id: UInt32, name: String, sortAs: String?, type: String, isGame: Bool,
-              openedInLibrary: Bool = false, edit: SavedEdit?) {
+  public init(
+    id: UInt32, name: String, sortAs: String?, type: String, isGame: Bool,
+    openedInLibrary: Bool = false, edit: SavedEdit?
+  ) {
     self.id = id
     self.name = name
     self.sortAs = sortAs
@@ -160,9 +162,10 @@ public final class Library {
         restoreName: saved.restoreName, restoreSortAs: saved.restoreSortas)
     }
     return session.games(listing).map { row in
-      Game(id: row.appId, name: String(row.name), sortAs: Optional(fromCxx: row.sortas).map(String.init),
-           type: String(row.type), isGame: row.isGame, openedInLibrary: row.openedInLibrary,
-           edit: edits[row.appId])
+      Game(
+        id: row.appId, name: String(row.name), sortAs: Optional(fromCxx: row.sortas).map(String.init),
+        type: String(row.type), isGame: row.isGame, openedInLibrary: row.openedInLibrary,
+        edit: edits[row.appId])
     }
   }
 
@@ -186,8 +189,10 @@ public final class Library {
   /// Drop the saved edit of these fields and put Steam's originals back where
   /// appinfo.vdf still has our value. With `.saveOnly`, restoring is queued
   /// for the next apply.
-  public func restore(_ appId: UInt32, name: Bool = true, sortAs: Bool = true,
-                               mode: WriteMode = .apply) throws {
+  public func restore(
+    _ appId: UInt32, name: Bool = true, sortAs: Bool = true,
+    mode: WriteMode = .apply
+  ) throws {
     var fields = shelfmark.RevertFields()
     fields.name = name
     fields.sortas = sortAs
@@ -208,8 +213,9 @@ public final class Library {
     let r = session.applyAll(.Apply)
     try Library.check(r.status)
     let failures = r.apps.filter { $0.status == .Failed }.map { "\($0.appId): \(String($0.error))" }
-    return ApplySummary(applied: Int(r.applied), alreadyApplied: Int(r.alreadyApplied), missing: Int(r.missing),
-                        failed: Int(r.failed), failures: failures, wroteAppinfo: r.write.wroteAppinfo)
+    return ApplySummary(
+      applied: Int(r.applied), alreadyApplied: Int(r.alreadyApplied), missing: Int(r.missing),
+      failed: Int(r.failed), failures: failures, wroteAppinfo: r.write.wroteAppinfo)
   }
 
   /// Blocks until Steam has quit and appinfo.vdf has stopped changing for

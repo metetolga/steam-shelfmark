@@ -63,10 +63,16 @@ import Testing
   #expect(shown(model, 70)?.effectiveName == "Mine")  // what the table shows
   #expect(shown(model, 220)?.effectiveSortAs == "Zed")
   #expect(model.waitingCount == 2)
-  guard case .info = model.notice else { Issue.record("expected a saved notice"); return }
+  guard case .info = model.notice else {
+    Issue.record("expected a saved notice")
+    return
+  }
 
   model.applyNow()  // refused while Steam runs
-  guard case .error = model.notice else { Issue.record("expected an error notice"); return }
+  guard case .error = model.notice else {
+    Issue.record("expected an error notice")
+    return
+  }
   #expect(shown(model, 70)?.name == "Half-Life")
 
   steam.running = false
@@ -353,13 +359,13 @@ import Testing
   model.load()
   model.setName("Mine", for: try #require(shown(model, 70)))  // written
   steam.running = true
-  model.restoreOriginal(try #require(shown(model, 70)))      // name restore queued
-  #expect(model.restorable([70]).isEmpty)                    // nothing else to restore yet
-  model.setSortAs("ZZZ", for: try #require(shown(model, 70))) // waiting
+  model.restoreOriginal(try #require(shown(model, 70)))  // name restore queued
+  #expect(model.restorable([70]).isEmpty)  // nothing else to restore yet
+  model.setSortAs("ZZZ", for: try #require(shown(model, 70)))  // waiting
   #expect(shown(model, 70)?.edit?.restoreName == true)
   #expect(model.restorable([70]) == [70])
   model.requestRestore([70])
-  #expect(shown(model, 70)?.effectiveSortAs == nil)          // the waiting sort-as is dropped
+  #expect(shown(model, 70)?.effectiveSortAs == nil)  // the waiting sort-as is dropped
   #expect(shown(model, 70)?.effectiveName == "Half-Life")
   #expect(model.restorable([70]).isEmpty)
   steam.running = false

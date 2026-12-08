@@ -26,8 +26,9 @@ public final class LibraryModel {
     public let id = UUID()
     public let appIds: [UInt32]
     public var title: String {
-      appIds.count == 1 ? "Restore the original name and sort-as?"
-                        : "Restore the originals of \(appIds.count) games?"
+      appIds.count == 1
+        ? "Restore the original name and sort-as?"
+        : "Restore the originals of \(appIds.count) games?"
     }
   }
 
@@ -64,8 +65,10 @@ public final class LibraryModel {
 
   /// Empty paths mean Steam's appinfo.vdf and our default saved-edits file.
   /// `steamCheck` replaces asking the system whether Steam runs (for tests).
-  public init(appinfoPath: String = "", overridesPath: String = "", quietMs: Int32 = 1000,
-              steamCheck: (@MainActor () -> Bool)? = nil) {
+  public init(
+    appinfoPath: String = "", overridesPath: String = "", quietMs: Int32 = 1000,
+    steamCheck: (@MainActor () -> Bool)? = nil
+  ) {
     self.appinfoPath = appinfoPath
     self.overridesPath = overridesPath
     self.quietMs = quietMs
@@ -186,8 +189,9 @@ public final class LibraryModel {
   public func applyNow() {
     updateSteam()
     if steamRunning {
-      notice = .error("Quit Steam first: it rewrites its library file when it quits. "
-                      + "Edits saved now go in automatically once Steam has quit.")
+      notice = .error(
+        "Quit Steam first: it rewrites its library file when it quits. "
+          + "Edits saved now go in automatically once Steam has quit.")
       return
     }
     applyWaiting(reportNothing: true)
@@ -261,7 +265,8 @@ public final class LibraryModel {
         mode = .saveOnly
         try operation(library, mode)
       }
-      notice = mode == .saveOnly ? .info("Saved. Steam is running, so this goes into your library when Steam quits.") : nil
+      notice =
+        mode == .saveOnly ? .info("Saved. Steam is running, so this goes into your library when Steam quits.") : nil
     } catch {
       notice = .error(LibraryModel.describe(error))
     }
@@ -276,8 +281,10 @@ public final class LibraryModel {
       if !summary.failures.isEmpty {
         notice = .error("Couldn't apply: " + summary.failures.joined(separator: "; "))
       } else if summary.applied > 0 {
-        notice = .info(summary.applied == 1 ? "Applied 1 edit to Steam's library."
-                                            : "Applied \(summary.applied) edits to Steam's library.")
+        notice = .info(
+          summary.applied == 1
+            ? "Applied 1 edit to Steam's library."
+            : "Applied \(summary.applied) edits to Steam's library.")
       } else if reportNothing {
         notice = .info("Nothing to apply: Steam's library already has every edit.")
       }
