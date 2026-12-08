@@ -59,6 +59,9 @@ public struct SavedEdit: Equatable, Sendable {
   public let restoreName: Bool
   public let restoreSortAs: Bool
   public var restoreQueued: Bool { restoreName || restoreSortAs }
+  /// A field with a saved value that isn't already queued to be restored:
+  /// restoring would still change something.
+  public var hasRestorableField: Bool { (name != nil && !restoreName) || (sortAs != nil && !restoreSortAs) }
   /// Applying would change appinfo.vdf.
   public var needsApply: Bool { state.needsApply || restoreQueued }
 }

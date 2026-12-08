@@ -154,9 +154,10 @@ public final class LibraryModel {
     restore(appIds: [game.id])
   }
 
-  /// Of these apps, the ones a restore would change (edited, not already queued).
+  /// Of these apps, the ones a restore would change: edited, with at least one
+  /// field not already queued to be restored.
   public func restorable(_ ids: Set<UInt32>) -> [UInt32] {
-    games.filter { ids.contains($0.id) && $0.edit != nil && $0.edit?.restoreQueued != true }.map(\.id)
+    games.filter { ids.contains($0.id) && $0.edit?.hasRestorableField == true }.map(\.id)
   }
 
   /// Restore the selected apps: one at once, several after confirming.

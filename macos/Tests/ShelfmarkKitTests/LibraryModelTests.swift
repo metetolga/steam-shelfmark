@@ -342,3 +342,28 @@ import Testing
   await model.checkSteam()
   #expect(shown(model, 70)?.sortAs == "ZZZ")
 }
+
+/// Found by the user (Deadlock): with the name's restore queued and a new
+/// sort-as waiting, the sort-as must still be restorable.
+@MainActor @Test func aQueuedRestoreOfOneFieldLeavesTheOtherRestorable() async throws {
+  let f = try Fixture()
+  defer { f.remove() }
+  let steam = FakeSteam()
+  let model = makeModel(f, steam: steam)
+  model.load()
+  model.setName("Mine", for: try #require(shown(model, 70)))  // written
+  steam.running = true
+  model.restoreOriginal(try #require(shown(model, 70)))      // name restore queued
+  #expect(model.restorable([70]).isEmpty)                    // nothing else to restore yet
+  model.setSortAs("ZZZ", for: try #require(shown(model, 70))) // waiting
+  #expect(shown(model, 70)?.edit?.restoreName == true)
+  #expect(model.restorable([70]) == [70])
+  model.requestRestore([70])
+  #expect(shown(model, 70)?.effectiveSortAs == nil)          // the waiting sort-as is dropped
+  #expect(shown(model, 70)?.effectiveName == "Half-Life")
+  #expect(model.restorable([70]).isEmpty)
+  steam.running = false
+  await model.checkSteam()
+  #expect(shown(model, 70)?.name == "Half-Life")
+  #expect(shown(model, 70)?.edit == nil)
+}

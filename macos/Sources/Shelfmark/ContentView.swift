@@ -183,7 +183,7 @@ struct StatusLabel: View {
   }
 
   @ViewBuilder private func label(for edit: SavedEdit) -> some View {
-    if edit.restoreQueued {
+    if edit.restoreQueued && !edit.hasRestorableField {
       Label("Restoring when Steam quits", systemImage: "clock")
         .foregroundStyle(.orange)
         .help("Steam's original goes back when Steam quits.")
@@ -192,7 +192,8 @@ struct StatusLabel: View {
       case .pending:
         Label("Waiting for Steam to quit", systemImage: "clock")
           .foregroundStyle(.orange)
-          .help("Steam shows \"\(game.name)\" until it quits; then this edit goes in.")
+          .help("Steam shows \"\(game.name)\" until it quits; then this edit goes in."
+                + (edit.restoreQueued ? " The original \(edit.restoreName ? "name" : "sort-as") comes back then too." : ""))
       case .active:
         Label("Edited", systemImage: "checkmark.circle")
           .foregroundStyle(.green)
