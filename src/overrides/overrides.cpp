@@ -53,9 +53,12 @@ void requireOnlyKeys(const json& obj, std::initializer_list<std::string_view> al
   }
 }
 
-AppOverride parseApp(const json& obj, const std::string& where) {
+AppOverride parseApp(const json& obj, const std::string& where, int version) {
   if (!obj.is_object()) fail(where, "must be an object");
-  requireOnlyKeys(obj, {"name", "sortas", "original"}, where);
+  if (version >= 2)
+    requireOnlyKeys(obj, {"name", "sortas", "original", "pending", "restore"}, where);
+  else
+    requireOnlyKeys(obj, {"name", "sortas", "original"}, where);
   AppOverride a;
   if (const auto it = obj.find("name"); it != obj.end()) a.name = requireText(*it, where + "/name");
   if (const auto it = obj.find("sortas"); it != obj.end()) a.sortas = requireText(*it, where + "/sortas");
@@ -65,6 +68,18 @@ AppOverride parseApp(const json& obj, const std::string& where) {
     requireOnlyKeys(*it, {"name", "sortas"}, where + "/original");
     a.originalName = parseOriginal(*it, "name", where + "/original", /*nullable=*/false);
     a.originalSortas = parseOriginal(*it, "sortas", where + "/original", /*nullable=*/true);
+  }
+  if (const auto it = obj.find("pending"); it != obj.end()) {
+    if (!it->is_boolean()) fail(where + "/pending", "must be true or false");
+    a.pending = it->get<bool>();
+  }
+  if (const auto it = obj.find("restore"); it != obj.end()) {
+    if (!it->is_array()) fail(where + "/restore", "must be a list of \"name\" and/or \"sortas\"");
+    for (const auto& f : *it) {
+      if (f == "name" && a.name) a.restoreName = true;
+      else if (f == "sortas" && a.sortas) a.restoreSortas = true;
+      else fail(where + "/restore", "can only list \"name\" and \"sortas\", and only fields this entry has");
+    }
   }
   return a;
 }
@@ -81,15 +96,18 @@ Overrides Overrides::parse(std::string_view text) {
   if (!root.is_object()) fail("/", "must be an object");
   requireOnlyKeys(root, {"version", "apps"}, "/");
   const auto version = root.find("version");
-  if (version == root.end() || !version->is_number_integer() || version->get<int>() != kVersion)
-    fail("/version", "must be " + std::to_string(kVersion));
+  if (version == root.end() || !version->is_number_integer() || version->get<int>() < kOldestVersion ||
+      version->get<int>() > kVersion)
+    fail("/version", "must be " + std::to_string(kOldestVersion) + " to " + std::to_string(kVersion) +
+                         " (a newer steam-shelfmark wrote this file?)");
+  const int fileVersion = version->get<int>();
 
   Overrides o;
   const auto apps = root.find("apps");
   if (apps == root.end()) return o;
   if (!apps->is_object()) fail("/apps", "must be an object");
   for (const auto& [key, value] : apps->items())
-    o.apps.emplace(parseAppId(key), parseApp(value, "/apps/" + key));
+    o.apps.emplace(parseAppId(key), parseApp(value, "/apps/" + key, fileVersion));
   return o;
 }
 
@@ -119,6 +137,13 @@ std::string Overrides::toJson() const {
     if (a.originalName.recorded) orig["name"] = original(a.originalName);
     if (a.originalSortas.recorded) orig["sortas"] = original(a.originalSortas);
     if (!orig.empty()) e["original"] = std::move(orig);
+    if (a.pending) e["pending"] = true;
+    if (a.restoreName || a.restoreSortas) {
+      ordered_json restore = ordered_json::array();
+      if (a.restoreName) restore.push_back("name");
+      if (a.restoreSortas) restore.push_back("sortas");
+      e["restore"] = std::move(restore);
+    }
     apps[std::to_string(id)] = std::move(e);
   }
   ordered_json root = ordered_json::object();

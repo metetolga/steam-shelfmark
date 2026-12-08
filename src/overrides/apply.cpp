@@ -50,9 +50,21 @@ ApplyReport applyOverrides(AppInfoFile& file, Overrides& overrides) {
     const auto savedTable = file.stringTable;
     AppOverride updated = ov;
     try {
+      bool changed = false;
+      bool overrideChanged = false;
+
+      // Queued restores first: put the originals back, then forget those fields.
+      if (updated.restoreName || updated.restoreSortas) {
+        changed |= revertOverride(file, id, updated, {.name = updated.restoreName, .sortas = updated.restoreSortas});
+        if (updated.restoreName) updated.name.reset(), updated.originalName = {};
+        if (updated.restoreSortas) updated.sortas.reset(), updated.originalSortas = {};
+        updated.restoreName = updated.restoreSortas = false;
+        r.restored = overrideChanged = true;
+      }
+
+      e = file.find(id);
       const auto curName = commonString(*e, "name");
       const auto curSort = commonString(*e, "sortas");
-      bool changed = false;
       if (updated.name) {
         if (!curName) throw std::runtime_error("app has no common/name to override");
         r.originalUpdated |= trackOriginal(updated.originalName, curName, *updated.name);
@@ -68,9 +80,13 @@ ApplyReport applyOverrides(AppInfoFile& file, Overrides& overrides) {
           changed = true;
         }
       }
+      if (updated.pending) updated.pending = false, overrideChanged = true;
+      overrideChanged |= r.originalUpdated;
+
       report.fileChanged |= changed;
       r.status = changed ? ApplyStatus::Applied : ApplyStatus::AlreadyApplied;
-      if (r.originalUpdated) {
+      if (overrideChanged) {
+        r.dropped = updated.empty();
         ov = std::move(updated);
         report.overridesChanged = true;
       }
@@ -78,11 +94,12 @@ ApplyReport applyOverrides(AppInfoFile& file, Overrides& overrides) {
       *file.find(id) = savedEntry;
       file.stringTable = savedTable;
       r.status = ApplyStatus::Failed;
-      r.originalUpdated = false;
+      r.originalUpdated = r.restored = r.dropped = false;
       r.error = ex.what();
     }
     report.apps.push_back(std::move(r));
   }
+  std::erase_if(overrides.apps, [](const auto& kv) { return kv.second.empty(); });
   return report;
 }
 

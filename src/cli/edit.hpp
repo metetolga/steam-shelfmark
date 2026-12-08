@@ -17,6 +17,11 @@ namespace cli {
 struct Context {
   shelfmark::Session& session;
   bool dryRun = false;
+  bool saveOnly = false;  // --save-only: save as pending, don't touch appinfo.vdf
+
+  shelfmark::WriteMode mode() const {
+    return dryRun ? shelfmark::WriteMode::DryRun : saveOnly ? shelfmark::WriteMode::SaveOnly : shelfmark::WriteMode::Apply;
+  }
 };
 
 // A decimal app id, all of it ("70abc" is rejected). Throws std::invalid_argument.

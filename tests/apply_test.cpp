@@ -181,6 +181,72 @@ void testRevert(int v) {
   CHECK(!revertOverride(f2, 999, unknown.apps.at(70)));  // missing app
 }
 
+void testPending(int v) {
+  // A pending edit that gets applied is no longer pending.
+  auto o = hl2Override();
+  o.apps[220].pending = true;
+  auto file = parse(makeFile(v));
+  auto r = applyOverrides(file, o);
+  CHECK(resultFor(r, 220).status == ApplyStatus::Applied);
+  CHECK(!o.apps.at(220).pending && r.overridesChanged);
+
+  // Pending, but the file already has the values: just no longer pending.
+  o.apps[220].pending = true;
+  r = applyOverrides(file, o);
+  CHECK(resultFor(r, 220).status == ApplyStatus::AlreadyApplied);
+  CHECK(!o.apps.at(220).pending && r.overridesChanged && !r.fileChanged);
+
+  // A pending edit for an app that isn't in the file stays pending.
+  Overrides ghost;
+  ghost.apps[999].name = "Ghost";
+  ghost.apps[999].pending = true;
+  r = applyOverrides(file, ghost);
+  CHECK(resultFor(r, 999).status == ApplyStatus::MissingApp && ghost.apps.at(999).pending);
+
+  // A failed app stays pending too.
+  Overrides bad;
+  bad.apps[70].name = std::string("a\0b", 3);
+  bad.apps[70].pending = true;
+  r = applyOverrides(file, bad);
+  CHECK(resultFor(r, 70).status == ApplyStatus::Failed && bad.apps.at(70).pending);
+}
+
+void testQueuedRestore(int v) {
+  const auto original = parse(makeFile(v));
+  auto file = original;
+  auto o = hl2Override();
+  applyOverrides(file, o);  // in effect: name + sortas, originals recorded
+
+  // Queue restoring the sortas (as remove --save-only does).
+  o.apps[220].restoreSortas = true;
+  o.apps[220].pending = true;
+  auto r = applyOverrides(file, o);
+  CHECK(resultFor(r, 220).status == ApplyStatus::Applied && resultFor(r, 220).restored);
+  CHECK(!resultFor(r, 220).dropped);
+  CHECK(file.find(220)->data.findPath({"appinfo", "common", "sortas"}) == nullptr);
+  CHECK(*file.find(220)->name() == "HL2 (mine)");
+  CHECK(o.apps.at(220).name && !o.apps.at(220).sortas && !o.apps.at(220).originalSortas.recorded);
+  CHECK(!o.apps.at(220).pending && !o.apps.at(220).restoreSortas);
+
+  // Then the name: nothing is left, so the override is removed.
+  o.apps[220].restoreName = true;
+  r = applyOverrides(file, o);
+  CHECK(resultFor(r, 220).restored && resultFor(r, 220).dropped);
+  CHECK(!o.apps.contains(220));
+  CHECK(file.find(220)->rawBlob == original.find(220)->rawBlob);
+  CHECK(file.serialize() == makeFileWith(v, {{70, "Half-Life"}, {220, "Half-Life 2"}}, /*withSortasKey=*/true));
+
+  // Steam already replaced our value: nothing to put back, the field is still dropped.
+  auto o2 = hl2Override();
+  auto f2 = parse(makeFile(v));
+  applyOverrides(f2, o2);
+  f2 = parse(makeFileWith(v, {{70, "Half-Life"}, {220, "Half-Life 2: Remastered", {}, 999}}));
+  o2.apps[220].restoreName = o2.apps[220].restoreSortas = true;
+  r = applyOverrides(f2, o2);
+  CHECK(resultFor(r, 220).dropped && !o2.apps.contains(220));
+  CHECK(*f2.find(220)->name() == "Half-Life 2: Remastered");
+}
+
 }  // namespace
 
 int main() {
@@ -192,6 +258,8 @@ int main() {
     testHandWrittenAlreadyApplied(v);
     testFailedAppLeavesEverythingAlone(v);
     testRevert(v);
+    testPending(v);
+    testQueuedRestore(v);
   }
   return testResult();
 }

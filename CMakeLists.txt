@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.20)
 # The version lives in VERSION (also read by the macOS app build).
 file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" SHELFMARK_VERSION LIMIT_COUNT 1)
+# Reconfigure when VERSION changes, so --version never goes stale.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION")
 project(steam-shelfmark VERSION ${SHELFMARK_VERSION} LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)

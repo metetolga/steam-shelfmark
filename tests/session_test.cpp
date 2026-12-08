@@ -261,6 +261,54 @@ void testStaleSession() {
   CHECK(c.games().size() == 2);
 }
 
+void testSaveOnly() {
+  Dir d;
+  const Paths p = d.paths();
+  const auto pristine = readFile(p.appinfo);
+  Session s = Session::open(p);
+
+  // Saved as pending: appinfo.vdf untouched, on disk and in the session.
+  const auto set = s.setField(220, Field::Name, "HL2 (mine)", WriteMode::SaveOnly);
+  CHECK(set.status.ok() && set.write.savedOverrides && !set.write.wroteAppinfo && set.write.pending);
+  CHECK(set.changes.size() == 1);  // what will change when applied
+  CHECK(readFile(p.appinfo) == pristine && *s.file().find(220)->name() == "Half-Life 2");
+  CHECK(s.listOverrides().rows.at(0).state == OverrideState::Pending);
+  CHECK(s.listOverrides().rows.at(0).saved.originalName.value == "Half-Life 2");  // recorded already
+  for (const auto& g : s.games())
+    if (g.appId == 220) CHECK(g.hasSavedEdit && g.editState == OverrideState::Pending);
+
+  // A value the file already has isn't pending.
+  const auto same = s.setField(70, Field::Name, "Half-Life", WriteMode::SaveOnly);
+  CHECK(same.status.ok() && !same.write.pending);
+
+  // apply puts it in and clears pending.
+  const auto applied = s.applyAll(WriteMode::Apply);
+  CHECK(applied.status.ok() && applied.applied == 1 && applied.write.wroteAppinfo);
+  CHECK(*s.file().find(220)->name() == "HL2 (mine)");
+  for (const auto& row : s.listOverrides().rows) CHECK(row.state == OverrideState::Active);
+
+  // Queued restore, which survives a later save-only edit of the other field.
+  CHECK(s.setField(220, Field::SortAs, "AAA", WriteMode::Apply).status.ok());
+  const auto rm = s.remove(220, {.name = false, .sortas = true}, WriteMode::SaveOnly);
+  CHECK(rm.status.ok() && rm.write.pending && !rm.write.wroteAppinfo);
+  CHECK(rm.fields.size() == 1 && rm.fields[0].outcome == RevertOutcome::RestorePending);
+  CHECK(!rm.fields[0].original.has_value());  // the original was "no sortas"
+  CHECK(s.setField(220, Field::Name, "HL2 v2", WriteMode::SaveOnly).status.ok());
+  auto row = s.listOverrides().rows;
+  const auto& saved = row.back().saved;  // app 220 sorts after 70
+  CHECK(saved.restoreSortas && saved.pending && saved.name == "HL2 v2");
+  CHECK(s.file().find(220)->data.findPath({"appinfo", "common", "sortas"}) != nullptr);  // not yet
+  CHECK(s.applyAll(WriteMode::Apply).status.ok());
+  CHECK(s.file().find(220)->data.findPath({"appinfo", "common", "sortas"}) == nullptr);
+  CHECK(*s.file().find(220)->name() == "HL2 v2");
+
+  // Removing an edit that was never applied just drops it.
+  CHECK(s.setField(70, Field::SortAs, "never", WriteMode::SaveOnly).status.ok());
+  const auto never = s.remove(70, {.name = false, .sortas = true}, WriteMode::Apply);
+  CHECK(never.status.ok() && never.fields.at(0).outcome == RevertOutcome::NeverApplied);
+  CHECK(!never.write.wroteAppinfo);
+}
+
 void testBackupPolicy() {
   Dir d;
   CHECK(backupDirFor(d.root / "appinfo.vdf") == d.root);  // not Steam's file: next to it
@@ -280,6 +328,7 @@ int main() {
   testOpenAt();
   testLocking();
   testStaleSession();
+  testSaveOnly();
   testBackupPolicy();
   return testResult();
 }

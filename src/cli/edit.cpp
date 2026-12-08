@@ -43,6 +43,9 @@ void printAppended(const std::vector<std::string>& keys, std::size_t tableSizeBe
   std::cout << ")\n";
 }
 
+constexpr const char* kPendingNote =
+    "pending: run `steam-shelfmark apply` once Steam has quit to put it into appinfo.vdf\n";
+
 // What was written, in the order it happened (or would, in a dry run).
 void printWrite(const WriteResult& w, const Paths& paths) {
   if (w.nothingToDo) {
@@ -64,6 +67,7 @@ void printWrite(const WriteResult& w, const Paths& paths) {
   };
   if (w.appinfoFirst) wrote(), saved();
   else saved(), wrote();
+  if (w.pending) std::cout << kPendingNote;
 }
 
 // Errors found before any change was worked out (unknown app, a broken
@@ -71,6 +75,13 @@ void printWrite(const WriteResult& w, const Paths& paths) {
 // running, a failed write) come after the change they stopped.
 void failEarly(const Status& st) {
   if (!st.ok() && st.code != ErrorCode::SteamRunning && st.code != ErrorCode::WriteFailed) fail(st);
+}
+
+// For set and remove: while Steam runs, the edit can still be saved for later.
+[[noreturn]] void failSuggestingSaveOnly(const Status& st) {
+  if (st.code == ErrorCode::SteamRunning)
+    fail({st.code, st.message + "\nTo save the edit now and apply it once Steam has quit, add --save-only."});
+  fail(st);
 }
 
 const char* statusWord(ApplyStatus s) {
@@ -118,15 +129,16 @@ void fail(const Status& status, bool appinfoGiven) {
 int cmdSet(Context& ctx, std::uint32_t appId, Field field, const std::string& value) {
   Session& s = ctx.session;
   const std::size_t tableBefore = s.file().stringTable.size();
-  const auto r = s.setField(appId, field, value, ctx.dryRun ? WriteMode::DryRun : WriteMode::Apply);
+  const auto r = s.setField(appId, field, value, ctx.mode());
   failEarly(r.status);
 
   std::cout << "app " << appLabel(appId, r.nameBefore) << "\n";
   printChanges(r.changes);
   if (r.changes.empty()) std::cout << "  appinfo.vdf already has this value\n";
+  if (ctx.saveOnly && !r.changes.empty()) std::cout << "  (when applied)\n";
   printAppended(r.appendedKeys, tableBefore);
   printWrite(r.write, s.paths());
-  if (!r.status.ok()) fail(r.status);
+  if (!r.status.ok()) failSuggestingSaveOnly(r.status);
   return 0;
 }
 
@@ -146,7 +158,8 @@ int cmdApply(Context& ctx) {
     std::cout << "\n";
     printChanges(a.changes);
     if (a.status == ApplyStatus::Failed) std::cout << "  " << a.error << "\n";
-    if (a.originalUpdated)
+    if (a.restored) std::cout << (a.dropped ? "  restored the original; saved edit removed\n" : "  restored the original\n");
+    if (a.originalUpdated && !a.dropped)
       std::cout << "  recorded original: name " << show(a.originalName) << ", sortas " << show(a.originalSortas) << "\n";
   }
   printAppended(r.appendedKeys, tableBefore);
@@ -171,21 +184,23 @@ int cmdListOverrides(Context& ctx) {
   }
 
   for (const auto& row : r.rows) {
-    const char* status = row.state == OverrideState::Active        ? "active"
+    const char* status = row.state == OverrideState::Pending       ? "pending (run apply once Steam has quit)"
+                         : row.state == OverrideState::Active      ? "active"
                          : row.state == OverrideState::Overwritten ? "overwritten by Steam (run apply)"
                          : row.state == OverrideState::MissingApp  ? "not in appinfo.vdf"
                                                                    : "error";
     std::cout << appLabel(row.appId, row.nameNow) << ": " << status << "\n";
     if (row.state == OverrideState::Error) std::cout << "  " << row.error << "\n";
     auto field = [&](const char* k, const std::optional<std::string>& ours, const Original& original,
-                     const std::optional<std::string>& now) {
+                     const std::optional<std::string>& now, bool restore) {
       if (!ours) return;
       std::cout << "  " << padded(k) << show(ours) << "  (original: " << show(original) << ")";
+      if (restore) std::cout << "  restore queued";
       if (row.state != OverrideState::MissingApp && now != ours) std::cout << "  now: " << show(now);
       std::cout << "\n";
     };
-    field("name", row.saved.name, row.saved.originalName, row.nameNow);
-    field("sortas", row.saved.sortas, row.saved.originalSortas, row.sortasNow);
+    field("name", row.saved.name, row.saved.originalName, row.nameNow, row.saved.restoreName);
+    field("sortas", row.saved.sortas, row.saved.originalSortas, row.sortasNow, row.saved.restoreSortas);
   }
 
   if (s.steamRunning())
@@ -195,7 +210,7 @@ int cmdListOverrides(Context& ctx) {
 
 int cmdRemove(Context& ctx, std::uint32_t appId, RevertFields fields) {
   Session& s = ctx.session;
-  const auto r = s.remove(appId, fields, ctx.dryRun ? WriteMode::DryRun : WriteMode::Apply);
+  const auto r = s.remove(appId, fields, ctx.mode());
   failEarly(r.status);
 
   std::cout << "app " << appLabel(appId, r.nameBefore) << "\n";
@@ -211,10 +226,14 @@ int cmdRemove(Context& ctx, std::uint32_t appId, RevertFields fields) {
         std::cout << "left as " << show(f.before) << " (Steam already replaced our value)\n";
         break;
       case RevertOutcome::OriginalUnknown: std::cout << "left as " << show(f.before) << " (original unknown)\n"; break;
+      case RevertOutcome::NeverApplied: std::cout << "dropped the pending " << show(f.saved) << " (never applied)\n"; break;
+      case RevertOutcome::RestorePending:
+        std::cout << show(f.before) << " -> " << show(f.original) << " on the next apply (restore queued)\n";
+        break;
     }
   }
   printWrite(r.write, s.paths());
-  if (!r.status.ok()) fail(r.status);
+  if (!r.status.ok()) failSuggestingSaveOnly(r.status);
   return 0;
 }
 

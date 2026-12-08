@@ -131,7 +131,7 @@ int cmdRoundtrip(const std::vector<std::uint8_t>& original, const AppInfoFile& f
 
 struct Args {
   std::vector<std::string> pos;  // positional arguments after the command name
-  bool dryRun = false, name = false, sortas = false;
+  bool dryRun = false, saveOnly = false, name = false, sortas = false;
   std::optional<fs::path> out;
   fs::path appinfoPath = defaultAppInfoPath();
   bool appinfoGiven = false;  // -f was used
@@ -147,7 +147,7 @@ struct Invocation {
 };
 
 enum class Section { Rename, Inspect, Diagnostics };
-enum Option : unsigned { kDryRun = 1, kFields = 2, kOut = 4 };
+enum Option : unsigned { kDryRun = 1, kFields = 2, kOut = 4, kSaveOnly = 8 };
 
 struct Command {
   std::string_view name;
@@ -171,16 +171,19 @@ std::uint32_t appIdArg(const Invocation& in) {
 }
 
 const Command kCommands[] = {
-    {"set-name", "<appid> <name>", 2, 2, kDryRun, Section::Rename,
+    {"set-name", "<appid> <name>", 2, 2, kDryRun | kSaveOnly, Section::Rename,
      "save and apply a new display name",
      "Saves the name to the saved-edits file, then writes it into appinfo.vdf.\n"
      "The first time, the name Steam had is recorded so `remove` can restore it.\n"
-     "A name starting with '-' needs `--` before it: set-name 70 -- \"-Half-Life-\"",
+     "A name starting with '-' needs `--` before it: set-name 70 -- \"-Half-Life-\"\n"
+     "While Steam is running, --save-only saves the edit as pending; `apply`\n"
+     "puts it into appinfo.vdf once Steam has quit.",
      [](const Invocation& in) { return cli::cmdSet(in.ctx, appIdArg(in), shelfmark::Field::Name, in.args.pos[1]); }},
-    {"set-sortas", "<appid> <text>", 2, 2, kDryRun, Section::Rename,
+    {"set-sortas", "<appid> <text>", 2, 2, kDryRun | kSaveOnly, Section::Rename,
      "save and apply the text the library sorts by",
      "Like set-name, for the sort key: the library sorts the app by <text> but\n"
-     "still shows its name. \"ZZZ ...\" moves it to the end of the list.",
+     "still shows its name. \"ZZZ ...\" moves it to the end of the list.\n"
+     "--save-only works as for set-name.",
      [](const Invocation& in) { return cli::cmdSet(in.ctx, appIdArg(in), shelfmark::Field::SortAs, in.args.pos[1]); }},
     {"apply", "", 0, 0, kDryRun, Section::Rename,
      "re-apply every saved edit (after Steam overwrote them)",
@@ -193,11 +196,12 @@ const Command kCommands[] = {
      "Shows each saved edit, the original it replaced, and its status:\n"
      "active, overwritten by Steam (run apply), or not in appinfo.vdf.",
      [](const Invocation& in) { return cli::cmdListOverrides(in.ctx); }},
-    {"remove", "<appid>", 1, 1, kDryRun | kFields, Section::Rename,
+    {"remove", "<appid>", 1, 1, kDryRun | kFields | kSaveOnly, Section::Rename,
      "restore the original and forget the saved edit",
      "Puts the recorded original back into appinfo.vdf (only where the file\n"
      "still has our value) and deletes the saved edit. --name or --sortas\n"
-     "limits it to one field; the default is both.",
+     "limits it to one field; the default is both. With --save-only (Steam\n"
+     "running), restoring is queued for the next `apply`.",
      [](const Invocation& in) {
        shelfmark::RevertFields f{.name = in.args.name, .sortas = in.args.sortas};
        if (!f.name && !f.sortas) f = {.name = true, .sortas = true};
@@ -258,6 +262,7 @@ std::string synopsis(const Command& c) {
   if (!c.args.empty()) s += " " + std::string(c.args);
   if (c.options & kFields) s += " [--name|--sortas]";
   if (c.options & kOut) s += " [--out <file>]";
+  if (c.options & kSaveOnly) s += " [--save-only]";
   if (c.options & kDryRun) s += " [--dry-run]";
   return s;
 }
@@ -304,6 +309,7 @@ void printHelp(std::ostream& out) {
   }
   out << "\nOptions:\n"
          "  --dry-run                  show what would change, write nothing\n"
+         "  --save-only                save the edit as pending; apply it later (Steam running)\n"
          "  --name, --sortas           remove: only this field\n"
          "  -f, --file <path>          appinfo.vdf to use\n"
          "  --overrides <path>         saved-edits file to use\n"
@@ -334,6 +340,8 @@ void checkArgs(const Command& c, const Args& args) {
     if (given && !(c.options & option)) throw UsageError(name + " doesn't take " + flag);
   };
   reject(args.dryRun, kDryRun, "--dry-run");
+  reject(args.saveOnly, kSaveOnly, "--save-only");
+  if (args.dryRun && args.saveOnly) throw UsageError("give --dry-run or --save-only, not both");
   reject(args.name || args.sortas, kFields, args.name ? "--name" : "--sortas");
   reject(args.out.has_value(), kOut, "--out");
   if (args.name && args.sortas) throw UsageError("give --name or --sortas, not both (no flag means both)");
@@ -363,6 +371,7 @@ int run(std::span<char*> argv) {
     else if (a == "--overrides") args.overridesPath = value("a path to the saved-edits file");
     else if (a == "--out") args.out = value("a path");
     else if (a == "--dry-run") args.dryRun = true;
+    else if (a == "--save-only") args.saveOnly = true;
     else if (a == "--name") args.name = true;
     else if (a == "--sortas") args.sortas = true;
     else if (a == "-h" || a == "--help") help = true;
@@ -416,7 +425,7 @@ int run(std::span<char*> argv) {
   if (args.overridesPath) paths.overrides = *args.overridesPath;
   shelfmark::Session session = shelfmark::Session::open(paths);
   if (!session.status().ok()) cli::fail(session.status(), args.appinfoGiven);
-  cli::Context ctx{.session = session, .dryRun = args.dryRun};
+  cli::Context ctx{.session = session, .dryRun = args.dryRun, .saveOnly = args.saveOnly};
   return c->run({.command = c->name, .args = args, .bytes = session.bytes(), .file = session.file(), .ctx = ctx});
 }
 

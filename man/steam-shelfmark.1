@@ -37,6 +37,15 @@ in memory and writes it back when it quits, so a change made while it runs
 would be lost.
 .Nm
 refuses to write while Steam is running.
+With
+.Fl -save-only ,
+an edit made while Steam runs is saved as
+.Em pending
+instead;
+.Cm apply
+puts it into
+.Pa appinfo.vdf
+once Steam has quit.
 .Ss Safety
 Before writing
 .Pa appinfo.vdf ,
@@ -62,6 +71,9 @@ A name starting with
 .Ql -
 must follow
 .Fl - .
+With
+.Fl -save-only
+the edit is only saved, as pending; this works while Steam is running.
 .It Cm set-sortas Ar appid text
 Like
 .Cm set-name ,
@@ -70,7 +82,8 @@ for the sort key: the library sorts the app by
 but still shows its name.
 .It Cm apply
 Write every saved edit into
-.Pa appinfo.vdf .
+.Pa appinfo.vdf ,
+including pending ones, and carry out queued restores.
 Apps that already have them are left alone; apps not in the file are reported
 and their edits kept.
 Exits 1 if an app could not be edited.
@@ -78,6 +91,10 @@ Exits 1 if an app could not be edited.
 Show each saved edit, the original it replaced, and whether
 .Pa appinfo.vdf
 has it now:
+.Dq pending
+(saved with
+.Fl -save-only ,
+not applied yet),
 .Dq active ,
 .Dq overwritten by Steam
 (run
@@ -93,6 +110,10 @@ Without
 or
 .Fl -sortas ,
 both fields.
+With
+.Fl -save-only ,
+restoring is queued for the next
+.Cm apply .
 .It Cm backups
 List the backups of
 .Pa appinfo.vdf ,
@@ -141,6 +162,15 @@ For
 .Cm apply
 and
 .Cm remove .
+.It Fl -save-only
+For
+.Cm set-name ,
+.Cm set-sortas
+and
+.Cm remove :
+only save the edit, as pending, without touching
+.Pa appinfo.vdf ;
+allowed while Steam is running.
 .It Fl -name , Fl -sortas
 For
 .Cm remove :
@@ -171,6 +201,11 @@ The saved edits: a JSON object mapping app IDs to
 and the recorded
 .Dq original
 values.
+Pending edits carry
+.Dq pending : true ,
+queued restores a
+.Dq restore
+list.
 It may be edited by hand; an entry without a recorded original gets one the
 next time it is applied.
 .It Pa ~/Library/Application Support/steam-shelfmark/.lock

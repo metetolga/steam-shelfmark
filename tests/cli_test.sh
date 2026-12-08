@@ -88,6 +88,28 @@ check "bad overrides file left alone" grep -F -q nmae "$OV"
 out=$("$BIN" apply --bogus 2>&1 || true)
 check "unknown option rejected" has "$out" "unknown option --bogus"
 
+# --save-only: pending edits, applied later; queued restores.
+"$FIXTURE" "$VDF" 29
+fresh=$(cksum < "$VDF")
+printf '{"version": 1, "apps": {"70": {"name": "Old", "original": {"name": "Half-Life"}}}}' > "$OV"
+out=$(run set-name 220 "HL2 (later)" --save-only)
+check "save-only says pending" has "$out" "pending: run \`steam-shelfmark apply\`"
+check "save-only leaves appinfo alone" test "$(cksum < "$VDF")" = "$fresh"
+check "version-1 file upgraded" grep -F -q '"version": 2' "$OV"
+check "version-1 entry kept" grep -F -q '"Old"' "$OV"
+check "pending flag saved" grep -F -q '"pending": true' "$OV"
+out=$(run list-overrides)
+check "list shows pending" has "$out" "220 (Half-Life 2): pending (run apply once Steam has quit)"
+out=$(run apply)
+check "apply applies pending" test "$(run name 220)" = "HL2 (later)"
+check "pending cleared" sh -c "! grep -F -q '\"pending\"' '$OV'"
+out=$(run remove 220 --save-only)
+check "remove --save-only queues restore" has "$out" '"HL2 (later)" -> "Half-Life 2" on the next apply (restore queued)'
+check "restore queued in file" grep -F -q '"restore"' "$OV"
+check "list shows restore queued" has "$(run list-overrides)" "restore queued"
+run apply >/dev/null
+check "queued restore applied" test "$(run name 220)" = "Half-Life 2"
+
 # Two CLI processes writing at the same time: the lock serializes them, so
 # no edit is lost (each reads the saved edits and appinfo.vdf under the lock).
 "$FIXTURE" "$VDF" 29
@@ -140,7 +162,7 @@ if [ -n "$VERSION_FILE" ]; then
   check "--version matches VERSION" test "$("$BIN" --version)" = "steam-shelfmark $(cat "$VERSION_FILE")"
 fi
 check "help exits 0" test "$(code "$BIN" --help)" -eq 0
-check "help <command>" has "$("$BIN" help set-name)" "usage: steam-shelfmark set-name <appid> <name> [--dry-run]"
+check "help <command>" has "$("$BIN" help set-name)" "usage: steam-shelfmark set-name <appid> <name> [--save-only] [--dry-run]"
 check "<command> --help" has "$("$BIN" remove --help)" "--name|--sortas"
 check "no arguments exits 2" test "$(code "$BIN")" -eq 2
 usage() {  # usage <expected message> <args...>: exit 2 and the message on stderr
@@ -154,6 +176,8 @@ check "unquoted name" usage "quote names with spaces" set-name 70 Half Life
 check "unknown command" usage "did you mean 'list'?" lsit
 check "option not for command" usage "info doesn't take --dry-run" info --dry-run
 check "both field flags" usage "not both" remove 70 --name --sortas
+check "dry-run and save-only together rejected" usage "give --dry-run or --save-only, not both" set-name 70 x --save-only --dry-run
+check "save-only only for set/remove" usage "apply doesn't take --save-only" apply --save-only
 check "missing option value" usage "-f needs a path" info -f
 check "runtime error exits 1" test "$(code "$BIN" -f "$VDF" --overrides "$OV" name 4242)" -eq 1
 "$FIXTURE" "$VDF" 29

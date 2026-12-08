@@ -23,6 +23,8 @@ struct AppApplyResult {
   std::uint32_t appId = 0;
   ApplyStatus status = ApplyStatus::AlreadyApplied;
   bool originalUpdated = false;  // a recorded original was set or replaced
+  bool restored = false;         // a queued restore ("restore" fields) was carried out
+  bool dropped = false;          // nothing was left of the override after the restore: it was removed
   std::string error;             // for Failed
 };
 
@@ -33,13 +35,17 @@ struct ApplyReport {
 };
 
 // Apply every override to `file` (setName / setSortAs, which rehash).
-// For each overridden field, the value currently in the file is:
+// First, fields queued for restoring (restoreName / restoreSortas) get their
+// original back (as revertOverride does) and are dropped from the override;
+// an override left empty is removed. Then, for each remaining field, the
+// value currently in the file is:
 //  - our value: nothing to do;
 //  - otherwise, if no original is recorded yet: recorded as the original
 //    (unless it already equals our value, then the original stays unknown);
 //  - otherwise, if it's neither our value nor the recorded original, Valve
 //    changed it: it becomes the new recorded original.
-// Then the field is set to our value.
+// Then the field is set to our value. An app that ends up with all its
+// values in effect is no longer pending.
 ApplyReport applyOverrides(appinfo::AppInfoFile& file, Overrides& overrides);
 
 struct RevertFields {

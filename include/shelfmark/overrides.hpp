@@ -10,10 +10,15 @@
 //         "original": {                            // what Steam had before our first edit
 //           "name": "Baldur's Gate 3",
 //           "sortas": null                         // null: Steam had no sortas
-//         }
+//         },
+//         "pending": true,                         // optional: saved, not yet in appinfo.vdf
+//         "restore": ["sortas"]                    // optional: put these originals back on the next apply
 //       }
 //     }
 //   }
+//
+// Version 2 added "pending" and "restore"; version-1 files are read as is
+// and written back as version 2.
 //
 // A missing "original" field means "not recorded yet" (e.g. an entry written by
 // hand); it is filled in from appinfo.vdf the next time the override is applied.
@@ -45,12 +50,20 @@ struct AppOverride {
   std::optional<std::string> sortas;
   Original originalName;
   Original originalSortas;
+  // Saved while appinfo.vdf couldn't be written (Steam running): not in
+  // effect yet. Cleared once applied.
+  bool pending = false;
+  // Removal queued the same way: on the next apply, put the original of these
+  // fields back (where appinfo.vdf still has our value), then drop them.
+  bool restoreName = false;
+  bool restoreSortas = false;
 
   bool empty() const { return !name && !sortas; }
 };
 
 struct Overrides {
-  static constexpr int kVersion = 1;
+  static constexpr int kVersion = 2;        // written
+  static constexpr int kOldestVersion = 1;  // still read
 
   std::map<std::uint32_t, AppOverride> apps;  // ordered by app id
 

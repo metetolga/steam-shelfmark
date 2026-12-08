@@ -55,8 +55,10 @@ struct Paths {
 enum class Field { Name, SortAs };
 
 enum class WriteMode {
-  Apply,   // write the saved edits and appinfo.vdf
-  DryRun,  // compute and check everything, write nothing
+  Apply,     // write the saved edits and appinfo.vdf
+  DryRun,    // compute and check everything, write nothing
+  SaveOnly,  // write only the saved edits, marked pending; allowed while Steam runs.
+             // `apply` (applyAll) puts them into appinfo.vdf later.
 };
 
 // What was written (or, in a dry run, would be), in the order it happened.
@@ -66,6 +68,7 @@ struct WriteResult {
   bool savedOverrides = false;
   bool wroteAppinfo = false;
   bool appinfoFirst = false;  // remove writes appinfo.vdf before the saved edits
+  bool pending = false;       // SaveOnly: the edit is saved but not in appinfo.vdf yet
   std::filesystem::path backup;
 };
 
@@ -91,6 +94,8 @@ struct AppliedApp {
   std::vector<FieldChange> changes;
   std::string error;  // for ApplyStatus::Failed
   bool originalUpdated = false;
+  bool restored = false;  // a queued restore was carried out
+  bool dropped = false;   // ...and nothing was left of the saved edit
   Original originalName, originalSortas;  // as recorded after this apply
 };
 
@@ -104,6 +109,7 @@ struct ApplyResult {
 };
 
 enum class OverrideState {
+  Pending,      // saved with SaveOnly, not in appinfo.vdf yet (run apply once Steam is quit)
   Active,       // appinfo.vdf has every saved value
   Overwritten,  // Steam replaced at least one (run apply)
   MissingApp,   // the app isn't in appinfo.vdf
@@ -130,6 +136,8 @@ enum class RevertOutcome {
   SteamReplaced,   // appinfo.vdf no longer had our value; left as is
   OriginalUnknown, // no original recorded; left as is
   Forgotten,       // the app isn't in appinfo.vdf; only the saved edit is dropped
+  RestorePending,  // SaveOnly: the original is put back on the next apply
+  NeverApplied,    // the edit was still pending, never in appinfo.vdf: just dropped
 };
 
 struct RevertedField {
@@ -137,6 +145,7 @@ struct RevertedField {
   RevertOutcome outcome = RevertOutcome::Restored;
   std::optional<std::string> before, after;  // in appinfo.vdf
   std::string saved;                         // the value we had saved
+  std::optional<std::string> original;       // the recorded original (RestorePending: what comes back)
 };
 
 struct RemoveResult {
@@ -187,11 +196,13 @@ class Session {
   bool isSteamsOwnFile() const noexcept;
   bool steamRunning() const noexcept;  // only true for Steam's own file
 
-  // Save the value as the app's edit and write it into appinfo.vdf.
+  // Save the value as the app's edit and write it into appinfo.vdf (or, with
+  // SaveOnly, save it as pending).
   SetResult setField(std::uint32_t appId, Field field, const std::string& value, WriteMode mode) noexcept;
   // Write every saved edit into appinfo.vdf.
   ApplyResult applyAll(WriteMode mode) noexcept;
-  // Restore recorded originals where appinfo.vdf still has our value, and drop the edit.
+  // Restore recorded originals where appinfo.vdf still has our value, and drop
+  // the edit. With SaveOnly, restoring is queued for the next apply instead.
   RemoveResult remove(std::uint32_t appId, RevertFields fields, WriteMode mode) noexcept;
 
   OverridesListing listOverrides() const noexcept;

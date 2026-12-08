@@ -54,6 +54,8 @@ $B list-overrides                                 # saved edits; are they still 
 $B apply                                          # put them back after Steam overwrote them
 $B remove 1086940 --sortas                        # restore the original, forget the edit
 $B remove 1086940                                 # ...or both fields
+$B set-name 1086940 "BG3" --save-only             # Steam running: save now, apply later
+$B apply                                          # ...after quitting Steam
 ```
 
 Every write command takes `--dry-run`. Edits are saved in
