@@ -50,8 +50,38 @@ public struct SavedEdit: Equatable, Sendable {
   /// field was absent (sort-as usually is).
   public let originalName: String??
   public let originalSortAs: String??
-  /// Removing is queued for the next apply (Steam was running).
-  public let restoreQueued: Bool
+  /// Removing is queued for the next apply (Steam was running): put the
+  /// original of these fields back.
+  public let restoreName: Bool
+  public let restoreSortAs: Bool
+  public var restoreQueued: Bool { restoreName || restoreSortAs }
+  /// Applying would change appinfo.vdf.
+  public var needsApply: Bool { state.needsApply || restoreQueued }
+}
+
+extension Game {
+  /// The name Steam shows once the saved edits are applied (now, if they are).
+  public var effectiveName: String {
+    guard let edit else { return name }
+    if edit.restoreName {
+      if case .some(.some(let original)) = edit.originalName { return original }
+      return name
+    }
+    return edit.name ?? name
+  }
+
+  /// The sort-as Steam uses once the saved edits are applied (nil: none).
+  public var effectiveSortAs: String? {
+    guard let edit else { return sortAs }
+    if edit.restoreSortAs {
+      if case .some(let original) = edit.originalSortAs { return original }
+      return sortAs
+    }
+    return edit.sortAs ?? sortAs
+  }
+
+  /// What Steam's library sorts by: the sort-as if there is one, else the name.
+  public var sortKey: String { effectiveSortAs ?? effectiveName }
 }
 
 public enum WriteMode: Sendable {
@@ -116,7 +146,7 @@ public struct Library {
         sortAs: Optional(fromCxx: saved.sortas).map(String.init),
         originalName: Library.original(saved.originalName),
         originalSortAs: Library.original(saved.originalSortas),
-        restoreQueued: saved.restoreName || saved.restoreSortas)
+        restoreName: saved.restoreName, restoreSortAs: saved.restoreSortas)
     }
     return session.games().map { row in
       Game(id: row.appId, name: String(row.name), sortAs: Optional(fromCxx: row.sortas).map(String.init),

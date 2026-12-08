@@ -1,8 +1,8 @@
 # steam-shelfmark
 
 Rename games in your Steam library, locally. A small C++ core reads and writes
-Steam's `appcache/appinfo.vdf`; a CLI sits on top, and a native macOS app will
-sit on top of that.
+Steam's `appcache/appinfo.vdf`; a CLI sits on top, and so does a native macOS
+app, Shelfmark.
 
 Changes are local only, and Steam overwrites them when it refreshes app info,
 so the plan is to keep your renames in a file and reapply them.
@@ -14,7 +14,7 @@ include/appinfo/   public API: appinfo.hpp (file format), kv.hpp (binary KeyValu
 src/core/          library implementation; bytes.hpp is internal
 src/cli/           `steam-shelfmark` command-line tool
 tests/             synthetic v27/v28/v29 files, parse + byte-identical round-trip
-macos/             SwiftUI front end (later)
+macos/             Shelfmark, the SwiftUI app (ShelfmarkKit: Swift wrapper + app logic)
 ```
 
 ## Install
@@ -69,14 +69,33 @@ the new file is written to a temp file, read back and checked, and renamed into 
 
 Inspecting: `info`, `dump <appid>`, `header <appid>`, `verify`, `roundtrip`.
 
+## The macOS app (Shelfmark)
+
+Not packaged yet. From the repo root (needs Xcode):
+
+```sh
+swift run Shelfmark
+# or on a copy instead of Steam's own file:
+swift run Shelfmark -appinfo /path/to/appinfo.vdf -overrides /path/to/overrides.json
+```
+
+A table of your games (or everything in appinfo.vdf, or only what you edited),
+with search. Click a name or sort-as to edit it; Return or clicking away saves.
+An empty sort-as, or typing the original back, drops the edit; right-click
+→ Restore Original drops both. While Steam runs, edits are saved and marked
+"Waiting for Steam to quit"; when Steam quits, the app waits for it to finish
+writing its file and applies them. Edits that were still waiting when the app
+was closed are applied the next time it starts with Steam not running. It uses
+the same saved-edits file as the CLI.
+
 ## Roadmap
 
 1. **Parser + round-trip**: confirmed on a real v29 file.
 2. **Rename**: `set-name` and `set-sortas`, both checked in Steam.
 3. **Saved edits**: `overrides.json`, `apply`, `list-overrides`, `remove`, checked in Steam.
 4. **CLI polish + Homebrew formula**: v0.1.0, `brew install metetolga/tap/steam-shelfmark`.
-5. **macOS app** ← next: SwiftUI table + search, "quit Steam → patch → relaunch" button,
-   calling the core through Swift/C++ interop.
+5. **macOS app** ← in progress: the Shelfmark app runs (`swift run Shelfmark`);
+   next: an app bundle you can download.
 
 ## License
 

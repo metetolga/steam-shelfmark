@@ -11,7 +11,8 @@ let package = Package(
   name: "steam-shelfmark",
   platforms: [.macOS(.v14)],
   products: [
-    .library(name: "ShelfmarkKit", targets: ["ShelfmarkKit"])
+    .library(name: "ShelfmarkKit", targets: ["ShelfmarkKit"]),
+    .executable(name: "Shelfmark", targets: ["Shelfmark"]),
   ],
   targets: [
     .target(
@@ -29,6 +30,14 @@ let package = Package(
       name: "ShelfmarkKit",
       dependencies: ["ShelfmarkCxx"],
       path: "macos/Sources/ShelfmarkKit",
+      swiftSettings: [.interoperabilityMode(.Cxx)]
+    ),
+    // The app (SwiftUI). `swift run Shelfmark` starts it without an .app bundle;
+    // macos/make_app.sh (later) wraps it into Shelfmark.app.
+    .executableTarget(
+      name: "Shelfmark",
+      dependencies: ["ShelfmarkKit"],
+      path: "macos/Sources/Shelfmark",
       swiftSettings: [.interoperabilityMode(.Cxx)]
     ),
     .testTarget(

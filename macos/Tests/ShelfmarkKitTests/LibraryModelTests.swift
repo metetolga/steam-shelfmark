@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import Foundation
+import Testing
+
+@testable import ShelfmarkKit
+
+/// Plays Steam for the model: the fixtures are never Steam's own file, so
+/// the real check would always say "not running".
+@MainActor final class FakeSteam {
+  var running = false
+}
+
+@MainActor func makeModel(_ f: Fixture, steam: FakeSteam) -> LibraryModel {
+  LibraryModel(appinfoPath: f.appinfo, overridesPath: f.overrides, quietMs: 100, steamCheck: { steam.running })
+}
+
+@MainActor func shown(_ model: LibraryModel, _ id: UInt32) -> Game? { model.games.first { $0.id == id } }
+
+@MainActor @Test func filtersAndSearches() throws {
+  let f = try Fixture(hex: mixedFixtureHex)
+  defer { f.remove() }
+  let model = makeModel(f, steam: FakeSteam())
+  model.load()
+  #expect(model.loadError == nil)
+  #expect(model.visibleGames.map(\.id) == [70, 220, 380])  // the tool (7) is hidden
+  model.filter = .all
+  #expect(model.visibleGames.map(\.id) == [7, 70, 220, 380])
+  model.filter = .edited
+  #expect(model.visibleGames.isEmpty)
+  model.setSortAs("Zed", for: try #require(shown(model, 220)))
+  #expect(model.visibleGames.map(\.id) == [220])
+  model.filter = .games
+  model.search = "half"
+  #expect(model.visibleGames.map(\.id) == [70, 220])
+  model.search = "zed"
+  #expect(model.visibleGames.map(\.id) == [220])
+  model.search = "380"
+  #expect(model.visibleGames.map(\.id) == [380])
+}
+
+@MainActor @Test func editsGoStraightInWhenSteamIsQuit() throws {
+  let f = try Fixture()
+  defer { f.remove() }
+  let model = makeModel(f, steam: FakeSteam())
+  model.load()
+  model.setName("Mine", for: try #require(shown(model, 70)))
+  #expect(shown(model, 70)?.name == "Mine")  // in appinfo.vdf
+  #expect(shown(model, 70)?.edit?.state == .active)
+  #expect(model.notice == nil)
+  #expect(try f.library().games().first?.name == "Mine")
+}
+
+@MainActor @Test func whileSteamRunsEditsWaitForItToQuit() async throws {
+  let f = try Fixture()
+  defer { f.remove() }
+  let steam = FakeSteam()
+  steam.running = true
+  let model = makeModel(f, steam: steam)
+  model.load()
+  #expect(model.steamRunning)
+  model.setName("Mine", for: try #require(shown(model, 70)))
+  model.setSortAs("Zed", for: try #require(shown(model, 220)))
+  #expect(shown(model, 70)?.name == "Half-Life")  // appinfo.vdf untouched
+  #expect(shown(model, 70)?.effectiveName == "Mine")  // what the table shows
+  #expect(shown(model, 220)?.effectiveSortAs == "Zed")
+  #expect(model.waitingCount == 2)
+  guard case .info = model.notice else { Issue.record("expected a saved notice"); return }
+
+  model.applyNow()  // refused while Steam runs
+  guard case .error = model.notice else { Issue.record("expected an error notice"); return }
+  #expect(shown(model, 70)?.name == "Half-Life")
+
+  steam.running = false
+  await model.steamDidQuit()
+  #expect(!model.applyingAfterQuit)
+  #expect(shown(model, 70)?.name == "Mine")
+  #expect(shown(model, 220)?.sortAs == "Zed")
+  #expect(model.waitingCount == 0)
+  #expect(model.notice == .info("Applied 2 edits to Steam's library."))
+}
+
+@MainActor @Test func appliesWaitingEditsAtLaunch() throws {
+  let f = try Fixture()
+  defer { f.remove() }
+  var library = try f.library()
+  try library.setName("Mine", for: 70, mode: .saveOnly)
+
+  let steam = FakeSteam()
+  steam.running = true
+  let whileRunning = makeModel(f, steam: steam)
+  whileRunning.load()
+  #expect(shown(whileRunning, 70)?.name == "Half-Life")  // not while Steam runs
+  #expect(whileRunning.waitingCount == 1)
+
+  steam.running = false
+  let model = makeModel(f, steam: steam)
+  model.load()
+  #expect(shown(model, 70)?.name == "Mine")
+  #expect(model.waitingCount == 0)
+}
+
+@MainActor @Test func steamQuittingReappliesWhatItReplaced() async throws {
+  let f = try Fixture()
+  defer { f.remove() }
+  let model = makeModel(f, steam: FakeSteam())
+  model.load()
+  model.setName("Mine", for: try #require(shown(model, 70)))
+  try f.steamRewrites()  // a Steam update put the old name back
+  await model.steamDidQuit()
+  #expect(shown(model, 70)?.name == "Mine")
+}
+
+@MainActor @Test func emptyAndOriginalValuesDropTheEdit() throws {
+  let f = try Fixture()
+  defer { f.remove() }
+  let model = makeModel(f, steam: FakeSteam())
+  model.load()
+  model.setName("", for: try #require(shown(model, 70)))
+  #expect(shown(model, 70)?.edit == nil)  // an empty name is ignored
+
+  model.setSortAs("Zed", for: try #require(shown(model, 70)))
+  model.setName("Mine", for: try #require(shown(model, 70)))
+  model.setSortAs("", for: try #require(shown(model, 70)))
+  #expect(shown(model, 70)?.sortAs == nil)
+  #expect(shown(model, 70)?.edit?.sortAs == nil)
+  model.setName("Half-Life", for: try #require(shown(model, 70)))  // the original
+  #expect(shown(model, 70)?.edit == nil)
+  #expect(shown(model, 70)?.name == "Half-Life")
+}
+
+@MainActor @Test func restoreWhileSteamRunsIsQueued() async throws {
+  let f = try Fixture()
+  defer { f.remove() }
+  let steam = FakeSteam()
+  let model = makeModel(f, steam: steam)
+  model.load()
+  model.setName("Mine", for: try #require(shown(model, 70)))
+  steam.running = true
+  model.restoreOriginal(try #require(shown(model, 70)))
+  #expect(shown(model, 70)?.name == "Mine")
+  #expect(shown(model, 70)?.effectiveName == "Half-Life")
+  #expect(model.waitingCount == 1)
+  steam.running = false
+  await model.steamDidQuit()
+  #expect(shown(model, 70)?.name == "Half-Life")
+  #expect(shown(model, 70)?.edit == nil)
+}
+
+@MainActor @Test func reportsAMissingFile() throws {
+  let f = try Fixture()
+  defer { f.remove() }
+  let model = LibraryModel(appinfoPath: f.appinfo + ".missing", overridesPath: f.overrides)
+  model.load()
+  #expect(model.loadError?.contains("no such file") == true)
+  #expect(model.games.isEmpty)
+}
+
+@MainActor @Test func checkSteamAppliesOnlyWhenSteamHasJustQuit() async throws {
+  let f = try Fixture()
+  defer { f.remove() }
+  let steam = FakeSteam()
+  steam.running = true
+  let model = makeModel(f, steam: steam)
+  model.load()
+  model.setName("Mine", for: try #require(shown(model, 70)))
+  await model.checkSteam()  // still running: nothing happens
+  #expect(shown(model, 70)?.name == "Half-Life")
+  steam.running = false
+  await model.checkSteam()
+  #expect(!model.steamRunning)
+  #expect(shown(model, 70)?.name == "Mine")
+}

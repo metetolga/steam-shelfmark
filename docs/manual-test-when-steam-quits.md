@@ -13,7 +13,7 @@ app will be in. Run everything from the repo root, after `cmake --build build`.
 ```sh
 B=./build/steam-shelfmark
 F="$HOME/Library/Application Support/Steam/appcache/appinfo.vdf"
-$B --version             # steam-shelfmark 0.4.0
+$B --version             # steam-shelfmark 0.4.0 (or later)
 ```
 
 ## 0. Starting point (Steam running)

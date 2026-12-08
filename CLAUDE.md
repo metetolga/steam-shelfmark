@@ -28,7 +28,8 @@ Version: the `VERSION` file (CMake reads it; `cli_test.sh` checks `--version` ma
 - `man/steam-shelfmark.1`: the man page (mdoc, hand-written; `mandoc -Tlint` must be clean). `cli_test.sh` checks it documents every command, so a new command needs an `.It Cm` entry.
 - `docs/manual-test-*.md`: manual tests against the real Steam (BG3, 1086940)
 - `tests/`: synthetic files only, built in code (`fixtures.hpp`; `makeMixedFile` / `make_fixture <out> 29 mixed` has typed apps); shared helpers in `check.hpp`; `cli_test.sh` runs the real binary on `make_fixture` output with HOME in a temp dir
-- `Package.swift` (repo root): target `ShelfmarkCxx` compiles our C++ sources for Swift; `macos/Sources/ShelfmarkKit` wraps `Session` in Swift types; `macos/Tests/` (Swift Testing, embedded fixture). Swift interop: `import CxxStdlib` for std::string/std::vector conversions.
+- `Package.swift` (repo root): target `ShelfmarkCxx` compiles our C++ sources for Swift; `macos/Sources/ShelfmarkKit` wraps `Session` in Swift types (`Library.swift`) and holds the app's logic (`LibraryModel.swift`, @MainActor @Observable: filter/search, write mode, apply at launch and when Steam quits); `macos/Sources/Shelfmark` is the SwiftUI app (views + `SteamWatcher` only, no logic worth testing); `macos/Tests/` (Swift Testing, embedded fixtures; model tests fake Steam with `steamCheck:`). Swift interop: `import CxxStdlib` for std::string/std::vector conversions.
+- Running the app: `swift run Shelfmark`; `-appinfo <path> -overrides <path>` (UserDefaults argument domain) points it at a copy.
 
 ## Rules
 - Tests never touch `~/Library/Application Support/Steam`. Manual checks on real data use a copy in a scratch dir.
@@ -46,6 +47,7 @@ Version: the `VERSION` file (CMake reads it; `cli_test.sh` checks `--version` ma
 - Everything user-facing is named `steam-shelfmark`: CMake project, CLI binary, and the
   data folder `~/Library/Application Support/steam-shelfmark/`. Internal namespace: `shelfmark`.
 - The macOS app's display name is **Shelfmark** (no "Steam" in the app name: trademark). Bundle id `io.github.metetolga.steam-shelfmark`.
+- App editing rules (`LibraryModel`): the table shows `effectiveName`/`effectiveSortAs` (what Steam will have once saved edits are applied), so a pending edit doesn't snap back. Empty name: ignored. Empty sort-as, or typing the recorded original: drops that field's edit (restore). Writes use SaveOnly while Steam runs; a `.steamRunning` error from a race retries as SaveOnly.
 - Versioning: each milestone-5 step ends with a version bump (0.1.1 library API, 0.1.2 locking, 0.2.0 pending edits, 0.3.0 game/demo type filter, 0.4.0 apply on Steam quit, 0.5.0 app, 0.6.0 app build).
 - Game filter: `isGameType()` = common/type "game" or "demo", any case (the real file has both "Game" and "game"). Decided 2026-12-08: no installed-games filter (would need parsing libraryfolders.vdf/appmanifest files; the type filter already cuts 213 entries to 22). Revisit only if users ask. Bumping isn't releasing; tags/formula/app downloads only when the user says so.
 
@@ -74,7 +76,7 @@ Only list facts checked against a real `appinfo.vdf` (checked 2026-12-07, Steam 
 - Apply on Steam quit confirmed by the user's manual test (2026-12-08, `docs/manual-test-when-steam-quits.md`): with Steam
   running, set-sortas is refused and `--save-only` saves it as pending; `apply --when-steam-quits` waited, applied after
   Steam quit, and Steam's next launch kept the edit (BG3 sorted to the bottom); `remove --sortas` restored the original.
-- Steam's bundle id on macOS: `com.valvesoftware.steam` (`osascript -e 'id of app "Steam"'`), for NSWorkspace quit notifications.
+- Steam's bundle id on macOS: `com.valvesoftware.steam` (`osascript -e 'id of app "Steam"'`). The app doesn't rely on it: the client process (steam_osx) is started by the Steam.app launcher, so `SteamWatcher` re-checks the process list on any app launch/quit and every 5 s, and the model applies on a running → not-running change.
 
 ## Releasing
 1. Bump `VERSION`; push; wait for CI to pass.
