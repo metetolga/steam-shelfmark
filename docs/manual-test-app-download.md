@@ -37,3 +37,25 @@ Give one game a sort-as, then select it and click ↺. ✅ Written, then restore
 ## Clean up
 To remove it: drag Shelfmark from Applications to the Trash. Your saved edits stay in
 `~/Library/Application Support/steam-shelfmark/`.
+
+# Fix in 0.6.1: Steam quitting wasn't noticed
+
+In 0.6.0, an edit saved while Steam ran stayed "Waiting for Steam to quit" after Steam quit:
+quitting Steam brings Shelfmark's window forward, and that refresh hid the quit from the
+apply logic. Install the newest **Shelfmark-app** artifact (replace the old app; Open Anyway
+may be needed once more), then:
+
+1. Start Shelfmark (Steam quit). If BG3's "ZZZ" sort-as from 0.6.0 is still waiting, it's
+   applied now: ✅ "Applied 1 edit to Steam's library." Then restore it (select, ↺).
+2. In a Terminal, watch what the app sees:
+   ```sh
+   log stream --level info --predicate 'subsystem == "io.github.metetolga.steam-shelfmark"'
+   ```
+3. Start Steam. ✅ The log shows `Steam started`. In Shelfmark, give BG3 the sort-as `ZZZ`:
+   ✅ "Waiting for Steam to quit".
+4. Quit Steam, and don't touch anything. ✅ Within a few seconds the log shows `Steam quit`,
+   `… edits waiting: applying` and `apply: 1 applied …`; Shelfmark shows "Applied 1 edit".
+5. Start Steam. ✅ BG3 is at the bottom of the library.
+6. Repeat 3–5, but this time click on Shelfmark's window while Steam is quitting. ✅ Same result.
+
+Send back the log lines from step 4 if anything differs.

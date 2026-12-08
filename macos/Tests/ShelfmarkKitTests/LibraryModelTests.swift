@@ -269,3 +269,76 @@ import Testing
   #expect(shown(model, 220)?.sortAs == nil)
   #expect(model.editedCount == 0)
 }
+
+/// Found with the downloaded app: quitting Steam brings Shelfmark's window to
+/// the front, and the activation's refresh() saw "Steam not running" first,
+/// so the quit check found no change and never applied.
+@MainActor @Test func steamQuittingIsSeenEvenIfARefreshNoticedItFirst() async throws {
+  let f = try Fixture()
+  defer { f.remove() }
+  let steam = FakeSteam()
+  steam.running = true
+  let model = makeModel(f, steam: steam)
+  model.load()
+  model.setSortAs("ZZZ", for: try #require(shown(model, 70)))
+  #expect(model.waitingCount == 1)
+  steam.running = false
+  model.refresh()  // the window coming to the front
+  await model.checkSteam()
+  #expect(shown(model, 70)?.sortAs == "ZZZ")
+  #expect(model.waitingCount == 0)
+}
+
+/// Applying while Steam is down happens once; it's tried again only after
+/// Steam has run (so a failing apply isn't retried every few seconds).
+@MainActor @Test func applyingWhileSteamIsDownHappensOncePerQuit() async throws {
+  let f = try Fixture()
+  defer { f.remove() }
+  let steam = FakeSteam()
+  let model = makeModel(f, steam: steam)
+  model.load()  // Steam not running: applied (nothing waiting) at launch
+  try f.library().setName("Saved elsewhere", for: 70, mode: .saveOnly)  // e.g. the CLI with --save-only
+  model.refresh()
+  await model.checkSteam()
+  #expect(shown(model, 70)?.edit?.state == .pending)  // not retried while Steam stays down
+  steam.running = true
+  await model.checkSteam()
+  steam.running = false
+  await model.checkSteam()
+  #expect(shown(model, 70)?.name == "Saved elsewhere")
+}
+
+/// The app holds off App Nap only while edits wait for Steam to quit.
+@MainActor @Test func staysAwakeOnlyWhileEditsWait() async throws {
+  let f = try Fixture()
+  defer { f.remove() }
+  let steam = FakeSteam()
+  steam.running = true
+  let model = makeModel(f, steam: steam)
+  model.load()
+  #expect(!model.isKeepingAwake)  // nothing waiting
+  model.setSortAs("ZZZ", for: try #require(shown(model, 70)))
+  #expect(model.isKeepingAwake)
+  steam.running = false
+  await model.checkSteam()
+  #expect(model.waitingCount == 0)
+  #expect(!model.isKeepingAwake)
+}
+
+/// The same with the app opened before Steam: Steam starting must re-arm
+/// applying, even when the window's refresh notices the quit first.
+@MainActor @Test func appOpenedBeforeSteamStillAppliesAfterItQuits() async throws {
+  let f = try Fixture()
+  defer { f.remove() }
+  let steam = FakeSteam()
+  let model = makeModel(f, steam: steam)
+  model.load()  // Steam not running yet
+  steam.running = true
+  await model.checkSteam()  // Steam started
+  model.setSortAs("ZZZ", for: try #require(shown(model, 70)))
+  #expect(model.waitingCount == 1)
+  steam.running = false
+  model.refresh()  // the window coming to the front as Steam's closes
+  await model.checkSteam()
+  #expect(shown(model, 70)?.sortAs == "ZZZ")
+}

@@ -5,6 +5,11 @@
 // has quit.
 import Foundation
 import Observation
+import os
+
+/// `log stream --level info --predicate 'subsystem == "io.github.metetolga.steam-shelfmark"'`
+/// shows what the app saw and did around Steam quitting.
+private let log = Logger(subsystem: "io.github.metetolga.steam-shelfmark", category: "steam")
 
 @MainActor @Observable
 public final class LibraryModel {
@@ -46,6 +51,12 @@ public final class LibraryModel {
   public var search = ""
 
   private var library: Library?
+  /// Waiting edits were applied (or tried) since Steam last ran. Cleared when
+  /// Steam runs again, so a failed apply isn't retried every few seconds.
+  private var appliedSinceSteamRan = false
+  /// Keeps macOS from napping the app while edits wait for Steam to quit,
+  /// so the quit is noticed (and applied) before Steam might start again.
+  private var keepAwake: (any NSObjectProtocol)?
   private let appinfoPath: String
   private let overridesPath: String
   private let quietMs: Int32
@@ -97,7 +108,11 @@ public final class LibraryModel {
     }
     updateSteam()
     refreshGames()
-    if !steamRunning && waitingCount > 0 { applyWaiting() }
+    if !steamRunning {
+      if waitingCount > 0 { applyWaiting() }
+      appliedSinceSteamRan = true
+    }
+    updateKeepAwake()
   }
 
   /// Re-read appinfo.vdf if it changed (Steam updated a game, the CLI wrote it).
@@ -179,12 +194,20 @@ public final class LibraryModel {
 
   // MARK: Steam launching and quitting
 
-  /// Look at whether Steam runs now; if it has just quit, apply what's waiting.
-  /// The app calls this whenever any app launches or quits, and on a timer.
+  /// Look at whether Steam runs now; if it isn't running and edits are
+  /// waiting, apply them (once per time Steam was down). Deliberately not
+  /// "if it has just quit": something else (a refresh when the window comes to
+  /// the front, which happens as Steam's window closes) may have noticed the
+  /// quit first. The app calls this whenever any app launches or quits, on
+  /// activation, and on a timer.
   public func checkSteam() async {
     let wasRunning = steamRunning
     updateSteam()
-    if wasRunning && !steamRunning { await steamDidQuit() }
+    guard !steamRunning else { return }
+    if wasRunning || (waitingCount > 0 && !appliedSinceSteamRan) {
+      log.info("Steam not running (was running: \(wasRunning)), \(self.waitingCount) edits waiting: applying")
+      await steamDidQuit()
+    }
   }
 
   /// Steam quit: wait until it has finished writing appinfo.vdf, then apply
@@ -192,15 +215,23 @@ public final class LibraryModel {
   public func steamDidQuit() async {
     guard library != nil, !applyingAfterQuit else { return }
     applyingAfterQuit = true
-    defer { applyingAfterQuit = false }
+    updateKeepAwake()
+    defer {
+      applyingAfterQuit = false
+      updateKeepAwake()
+    }
     let path = library?.appinfoPath ?? appinfoPath
     let quietMs = quietMs
     let settled = await Task.detached {
       Library.waitForSteamToQuit(appinfoPath: path, timeoutMs: 120_000, quietMs: quietMs)
     }.value
     refresh()
-    guard settled, !steamRunning else { return }
+    guard settled, !steamRunning else {
+      log.info("Steam quit, but appinfo.vdf didn't settle or Steam is back (settled: \(settled)); not applying")
+      return
+    }
     if waitingCount > 0 { applyWaiting() }
+    appliedSinceSteamRan = true
   }
 
   // MARK: Internals
@@ -240,6 +271,7 @@ public final class LibraryModel {
     guard let library else { return }
     do {
       let summary = try library.applyAll()
+      log.info("apply: \(summary.applied) applied, \(summary.alreadyApplied) already in, \(summary.failed) failed")
       if !summary.failures.isEmpty {
         notice = .error("Couldn't apply: " + summary.failures.joined(separator: "; "))
       } else if summary.applied > 0 {
@@ -249,21 +281,42 @@ public final class LibraryModel {
         notice = .info("Nothing to apply: Steam's library already has every edit.")
       }
     } catch ShelfmarkError.steamRunning(let message) {
+      log.info("apply refused: Steam is running")
       steamRunning = true
       notice = .error(message)
     } catch {
+      log.error("apply failed: \(LibraryModel.describe(error))")
       notice = .error(LibraryModel.describe(error))
     }
     refreshGames()
   }
 
   private func updateSteam() {
-    steamRunning = steamCheck?() ?? library?.steamRunning ?? false
+    let now = steamCheck?() ?? library?.steamRunning ?? false
+    if now != steamRunning { log.info("Steam \(now ? "started" : "quit")") }
+    if now { appliedSinceSteamRan = false }
+    steamRunning = now
+    updateKeepAwake()
+  }
+
+  /// For tests: is the app holding off App Nap?
+  var isKeepingAwake: Bool { keepAwake != nil }
+
+  private func updateKeepAwake() {
+    let needed = applyingAfterQuit || (steamRunning && waitingCount > 0)
+    if needed, keepAwake == nil {
+      keepAwake = ProcessInfo.processInfo.beginActivity(
+        options: .userInitiatedAllowingIdleSystemSleep, reason: "Edits wait for Steam to quit")
+    } else if !needed, let activity = keepAwake {
+      ProcessInfo.processInfo.endActivity(activity)
+      keepAwake = nil
+    }
   }
 
   private func refreshGames() {
     games = library?.games() ?? []
     knowsLibrary = library?.knowsLibrary ?? false
+    updateKeepAwake()
   }
 
   private static func matches(_ game: Game, _ needle: String) -> Bool {
