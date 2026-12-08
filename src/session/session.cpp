@@ -3,6 +3,8 @@
 
 #include <unistd.h>
 
+#include <algorithm>
+#include <cctype>
 #include <cerrno>
 #include <cstring>
 #include <set>
@@ -172,6 +174,15 @@ Status Session::reload() noexcept {
     refreshFromDisk();
     status_ = {};
   }).status;
+}
+
+bool isGameType(std::string_view type) noexcept {
+  auto equalsIgnoringCase = [&](std::string_view word) {
+    return type.size() == word.size() &&
+           std::equal(type.begin(), type.end(), word.begin(),
+                      [](char a, char b) { return std::tolower(static_cast<unsigned char>(a)) == b; });
+  };
+  return equalsIgnoringCase("game") || equalsIgnoringCase("demo");
 }
 
 bool isSteamsAppinfo(const fs::path& appinfo) noexcept {
@@ -511,6 +522,7 @@ std::vector<GameRow> Session::games() const noexcept {
                 .name = commonString(file_, e.appId, "name").value_or(""),
                 .sortas = commonString(file_, e.appId, "sortas"),
                 .type = commonString(file_, e.appId, "type").value_or("")};
+      g.isGame = isGameType(g.type);
       rows.push_back(std::move(g));
     }
     const auto listing = listOverrides();  // a broken saved-edits file just means no edit states

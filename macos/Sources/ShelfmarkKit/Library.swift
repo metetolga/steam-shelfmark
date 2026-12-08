@@ -8,6 +8,8 @@ public struct Game: Identifiable, Equatable, Sendable {
   public let name: String
   public let sortAs: String?
   public let type: String
+  /// A game or demo; everything else in appinfo.vdf (tools, configs, DLC) is not.
+  public let isGame: Bool
   public let hasSavedEdit: Bool
 }
 
@@ -27,7 +29,7 @@ public struct Library {
   public func games() -> [Game] {
     session.games().map { row in
       Game(id: row.appId, name: String(row.name), sortAs: Optional(fromCxx: row.sortas).map(String.init),
-           type: String(row.type), hasSavedEdit: row.hasSavedEdit)
+           type: String(row.type), isGame: row.isGame, hasSavedEdit: row.hasSavedEdit)
     }
   }
 

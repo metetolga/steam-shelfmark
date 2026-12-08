@@ -51,12 +51,16 @@ int cmdInfo(const AppInfoFile& f, const fs::path& path) {
   return 0;
 }
 
-int cmdList(const AppInfoFile& f, const std::optional<std::string>& filter) {
+int cmdList(const AppInfoFile& f, const std::optional<std::string>& filter, bool gamesOnly) {
   const std::string needle = filter ? lower(*filter) : "";
   for (const auto& e : f.apps) {
     const std::string* n = e.name();
     const std::string name = n ? *n : "<no name>";
     if (!needle.empty() && lower(name).find(needle) == std::string::npos) continue;
+    if (gamesOnly) {
+      const KvNode* type = e.data.findPath({"appinfo", "common", "type"});
+      if (!type || type->type != KvType::String || !shelfmark::isGameType(type->value)) continue;
+    }
     std::cout << e.appId << "\t" << name << "\n";
   }
   return 0;
@@ -131,7 +135,7 @@ int cmdRoundtrip(const std::vector<std::uint8_t>& original, const AppInfoFile& f
 
 struct Args {
   std::vector<std::string> pos;  // positional arguments after the command name
-  bool dryRun = false, saveOnly = false, name = false, sortas = false;
+  bool dryRun = false, saveOnly = false, name = false, sortas = false, games = false;
   std::optional<fs::path> out;
   fs::path appinfoPath = defaultAppInfoPath();
   bool appinfoGiven = false;  // -f was used
@@ -147,7 +151,7 @@ struct Invocation {
 };
 
 enum class Section { Rename, Inspect, Diagnostics };
-enum Option : unsigned { kDryRun = 1, kFields = 2, kOut = 4, kSaveOnly = 8 };
+enum Option : unsigned { kDryRun = 1, kFields = 2, kOut = 4, kSaveOnly = 8, kGames = 16 };
 
 struct Command {
   std::string_view name;
@@ -213,10 +217,12 @@ const Command kCommands[] = {
      "~/Library/Application Support/steam-shelfmark/backups/; a file given with\n"
      "-f is backed up next to itself. The newest 10 are kept.",
      nullptr, [](const Args& args) { return cli::cmdBackups(args.appinfoPath); }},
-    {"list", "[filter]", 0, 1, 0, Section::Inspect,
-     "app IDs and names (case-insensitive filter)", "",
+    {"list", "[filter]", 0, 1, kGames, Section::Inspect,
+     "app IDs and names (case-insensitive filter)",
+     "appinfo.vdf also lists tools, configs, DLC and other apps; --games shows\n"
+     "only games and demos.",
      [](const Invocation& in) {
-       return cmdList(in.file, in.args.pos.empty() ? std::nullopt : std::optional(in.args.pos[0]));
+       return cmdList(in.file, in.args.pos.empty() ? std::nullopt : std::optional(in.args.pos[0]), in.args.games);
      }},
     {"name", "<appid>", 1, 1, 0, Section::Inspect, "print one app's name", "",
      [](const Invocation& in) {
@@ -262,6 +268,7 @@ std::string synopsis(const Command& c) {
   if (!c.args.empty()) s += " " + std::string(c.args);
   if (c.options & kFields) s += " [--name|--sortas]";
   if (c.options & kOut) s += " [--out <file>]";
+  if (c.options & kGames) s += " [--games]";
   if (c.options & kSaveOnly) s += " [--save-only]";
   if (c.options & kDryRun) s += " [--dry-run]";
   return s;
@@ -311,6 +318,7 @@ void printHelp(std::ostream& out) {
          "  --dry-run                  show what would change, write nothing\n"
          "  --save-only                save the edit as pending; apply it later (Steam running)\n"
          "  --name, --sortas           remove: only this field\n"
+         "  --games                    list: only games and demos\n"
          "  -f, --file <path>          appinfo.vdf to use\n"
          "  --overrides <path>         saved-edits file to use\n"
          "  -h, --help                 help (also: help <command>)\n"
@@ -344,6 +352,7 @@ void checkArgs(const Command& c, const Args& args) {
   if (args.dryRun && args.saveOnly) throw UsageError("give --dry-run or --save-only, not both");
   reject(args.name || args.sortas, kFields, args.name ? "--name" : "--sortas");
   reject(args.out.has_value(), kOut, "--out");
+  reject(args.games, kGames, "--games");
   if (args.name && args.sortas) throw UsageError("give --name or --sortas, not both (no flag means both)");
 }
 
@@ -372,6 +381,7 @@ int run(std::span<char*> argv) {
     else if (a == "--out") args.out = value("a path");
     else if (a == "--dry-run") args.dryRun = true;
     else if (a == "--save-only") args.saveOnly = true;
+    else if (a == "--games") args.games = true;
     else if (a == "--name") args.name = true;
     else if (a == "--sortas") args.sortas = true;
     else if (a == "-h" || a == "--help") help = true;

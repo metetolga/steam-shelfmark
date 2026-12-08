@@ -309,6 +309,22 @@ void testSaveOnly() {
   CHECK(!never.write.wroteAppinfo);
 }
 
+void testGames() {
+  for (const char* yes : {"game", "Game", "GAME", "demo", "Demo"}) CHECK(isGameType(yes));
+  for (const char* no : {"Tool", "Config", "DLC", "Application", "", "games", "gam", "demos", "game "})
+    CHECK(!isGameType(no));
+
+  Dir d;
+  const fs::path vdf = d.root / "mixed.vdf";
+  writeFile(vdf, makeMixedFile(29));
+  const Session s = Session::open({vdf, d.root / "o.json"});
+  std::vector<std::uint32_t> games;
+  for (const auto& g : s.games())
+    if (g.isGame) games.push_back(g.appId);
+  CHECK(games == (std::vector<std::uint32_t>{70, 220, 380}));
+  CHECK(s.games().front().type == "Tool" && !s.games().front().isGame);
+}
+
 void testBackupPolicy() {
   Dir d;
   CHECK(backupDirFor(d.root / "appinfo.vdf") == d.root);  // not Steam's file: next to it
@@ -329,6 +345,7 @@ int main() {
   testLocking();
   testStaleSession();
   testSaveOnly();
+  testGames();
   testBackupPolicy();
   return testResult();
 }

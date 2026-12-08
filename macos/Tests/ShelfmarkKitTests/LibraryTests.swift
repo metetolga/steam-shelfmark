@@ -16,14 +16,34 @@ let fixtureHex =
     "662d4c696665203200020300000092100000030400000000009040080808000000000500" +
     "0000617070696e666f00636f6d6d6f6e006e616d650067616d65696400726174696e6700"
 
-func fixtureDir() throws -> URL {
+/// Apps with types: 7 tool, 70 "game", 220 "Game", 380 "Demo"
+/// (tests/make_fixture <out> 29 mixed).
+let mixedFixtureHex =
+    "2944560701000000140200000000000007000000770000000200000000f1536500000000" +
+    "00000000224ecd3b3c60a4464679c10b5d71f0aef9f7654640e2010069734268c702de9c" +
+    "ca6249f42a77661e22bf681e000000000000010000000102000000537465616d20436c69" +
+    "656e74000203000000921000000304000000000090400105000000546f6f6c0008080846" +
+    "000000740000000200000000f1536500000000000000001d26bef34127c3ff7c40b35a7d" +
+    "ddbf8aa063f21140e20100d2ac599e6387dd66a035bc278a36dbc4e6201e900000000000" +
+    "0001000000010200000048616c662d4c6966650002030000009210000003040000000000" +
+    "9040010500000067616d6500080808dc000000760000000200000000f153650000000000" +
+    "000000175f6b762cc31d8f7093adda2d87b0ee8301c35540e201008c6872af52f6736212" +
+    "6ddccdbe02a39673fc2c9a00000000000001000000010200000048616c662d4c69666520" +
+    "3200020300000092100000030400000000009040010500000047616d65000808087c0100" +
+    "007f0000000200000000f1536500000000000000005eae241edd7ef9395fca09ec0101d7" +
+    "cdfc137ca140e20100a38c49f654ba928102338ac74b7ffbd376a9b6a900000000000001" +
+    "0000000102000000484c3220457069736f6465204f6e652044656d6f0002030000009210" +
+    "0000030400000000009040010500000044656d6f00080808000000000600000061707069" +
+    "6e666f00636f6d6d6f6e006e616d650067616d65696400726174696e67007479706500"
+
+func fixtureDir(hex: String = fixtureHex) throws -> URL {
   let dir = FileManager.default.temporaryDirectory.appendingPathComponent("shelfmark-\(UUID().uuidString)")
   try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
   var bytes = [UInt8]()
-  var index = fixtureHex.startIndex
-  while index < fixtureHex.endIndex {
-    let next = fixtureHex.index(index, offsetBy: 2)
-    bytes.append(UInt8(fixtureHex[index..<next], radix: 16)!)
+  var index = hex.startIndex
+  while index < hex.endIndex {
+    let next = hex.index(index, offsetBy: 2)
+    bytes.append(UInt8(hex[index..<next], radix: 16)!)
     index = next
   }
   try Data(bytes).write(to: dir.appendingPathComponent("appinfo.vdf"))
@@ -61,4 +81,13 @@ func fixtureDir() throws -> URL {
   var library = try Library(appinfoPath: dir.appendingPathComponent("appinfo.vdf").path,
                             overridesPath: dir.appendingPathComponent("overrides.json").path)
   #expect(throws: ShelfmarkError.self) { try library.setName("x", for: 4242) }
+}
+
+@Test func marksGames() throws {
+  let dir = try fixtureDir(hex: mixedFixtureHex)
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let library = try Library(appinfoPath: dir.appendingPathComponent("appinfo.vdf").path,
+                            overridesPath: dir.appendingPathComponent("overrides.json").path)
+  #expect(library.games().filter(\.isGame).map(\.id) == [70, 220, 380])
+  #expect(library.games().first?.type == "Tool")
 }

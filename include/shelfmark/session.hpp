@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "appinfo/appinfo.hpp"
@@ -157,12 +158,17 @@ struct RemoveResult {
   WriteResult write;
 };
 
+// Is appinfo/common/type a game ("game" or "demo", any case)? Everything else
+// in appinfo.vdf (tools, configs, DLC, applications) is filtered out by default.
+bool isGameType(std::string_view type) noexcept;
+
 // A row of the game list.
 struct GameRow {
   std::uint32_t appId = 0;
   std::string name;
   std::optional<std::string> sortas;
-  std::string type;  // appinfo/common/type as stored ("Game", "game", "Tool", ...)
+  std::string type;     // appinfo/common/type as stored ("Game", "game", "Tool", ...)
+  bool isGame = false;  // isGameType(type)
   bool hasSavedEdit = false;
   OverrideState editState = OverrideState::Active;  // meaningful if hasSavedEdit
 };

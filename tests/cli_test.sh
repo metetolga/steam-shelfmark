@@ -88,6 +88,13 @@ check "bad overrides file left alone" grep -F -q nmae "$OV"
 out=$("$BIN" apply --bogus 2>&1 || true)
 check "unknown option rejected" has "$out" "unknown option --bogus"
 
+# list --games: only games and demos.
+"$FIXTURE" "$T/mixed.vdf" 29 mixed
+out=$("$BIN" list --games -f "$T/mixed.vdf")
+check "list --games" test "$out" = "$(printf '70\tHalf-Life\n220\tHalf-Life 2\n380\tHL2 Episode One Demo')"
+check "list without --games shows all" test "$("$BIN" list -f "$T/mixed.vdf" | wc -l | tr -d ' ')" -eq 4
+check "list --games with a filter" test "$("$BIN" list --games demo -f "$T/mixed.vdf")" = "$(printf '380\tHL2 Episode One Demo')"
+
 # --save-only: pending edits, applied later; queued restores.
 "$FIXTURE" "$VDF" 29
 fresh=$(cksum < "$VDF")
@@ -178,6 +185,7 @@ check "option not for command" usage "info doesn't take --dry-run" info --dry-ru
 check "both field flags" usage "not both" remove 70 --name --sortas
 check "dry-run and save-only together rejected" usage "give --dry-run or --save-only, not both" set-name 70 x --save-only --dry-run
 check "save-only only for set/remove" usage "apply doesn't take --save-only" apply --save-only
+check "--games only for list" usage "info doesn't take --games" info --games
 check "missing option value" usage "-f needs a path" info -f
 check "runtime error exits 1" test "$(code "$BIN" -f "$VDF" --overrides "$OV" name 4242)" -eq 1
 "$FIXTURE" "$VDF" 29

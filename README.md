@@ -47,7 +47,7 @@ while it runs is lost. The tool refuses to write while Steam is running.
 
 ```sh
 B=steam-shelfmark                                 # or ./build/steam-shelfmark from a build
-$B list "baldur"                                  # find the app id
+$B list --games "baldur"                          # find the app id (games and demos only)
 $B set-name 1086940 "Baldur's Gate 3 (custom)"    # saved, then applied
 $B set-sortas 1086940 "ZZZ Baldur's Gate 3"       # sort order, name unchanged
 $B list-overrides                                 # saved edits; are they still in effect?

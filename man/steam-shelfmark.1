@@ -124,10 +124,14 @@ can't be read.
 .El
 .Ss Inspecting
 .Bl -tag -width Ds
-.It Cm list Op Ar filter
+.It Cm list Oo Ar filter Oc Op Fl -games
 App IDs and names, optionally only those whose name contains
 .Ar filter
 (case-insensitive).
+.Pa appinfo.vdf
+also lists tools, configs, DLC and other apps;
+.Fl -games
+shows only games and demos.
 .It Cm name Ar appid
 Print one app's name.
 .It Cm dump Ar appid
