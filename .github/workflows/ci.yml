@@ -67,9 +67,12 @@ jobs:
           test "$(defaults read "$PWD/dist/Shelfmark.app/Contents/Info" CFBundleIdentifier)" = "io.github.metetolga.steam-shelfmark"
           codesign --verify --strict dist/Shelfmark.app
           unzip -tq "dist/Shelfmark-$(cat VERSION).zip"
+          hdiutil verify -quiet "dist/Shelfmark-$(cat VERSION).dmg"
       - name: Upload the app
         uses: actions/upload-artifact@v7
         with:
           name: Shelfmark-app
-          path: dist/Shelfmark-*.zip
+          path: |
+            dist/Shelfmark-*.dmg
+            dist/Shelfmark-*.zip
           if-no-files-found: error

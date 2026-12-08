@@ -1,6 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Build Shelfmark.app (universal: Apple Silicon + Intel) and a zip of it.
+# Build Shelfmark.app (universal: Apple Silicon + Intel), a zip of it, and a
+# disk image (.dmg) with the app and an Applications shortcut to drag it onto.
 #
 #   macos/make_app.sh [out-dir]      # default: dist/
 #
@@ -15,11 +16,12 @@ version=$(cat VERSION)
 out=${1:-dist}
 app="$out/Shelfmark.app"
 zip="$out/Shelfmark-$version.zip"
+dmg="$out/Shelfmark-$version.dmg"
 
 swift build -c release --arch arm64 --arch x86_64 --product Shelfmark
 bin="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/Shelfmark"
 
-rm -rf "$app" "$zip"
+rm -rf "$app" "$zip" "$dmg"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin" "$app/Contents/MacOS/Shelfmark"
 sed "s/@VERSION@/$version/g" macos/Info.plist.in > "$app/Contents/Info.plist"
@@ -33,5 +35,14 @@ codesign --verify --strict "$app"
 
 # ditto keeps the bundle's metadata and signature intact (plain zip may not).
 ditto -c -k --keepParent "$app" "$zip"
+# The disk image: Shelfmark.app next to a link to /Applications.
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+ditto "$app" "$stage/Shelfmark.app"
+ln -s /Applications "$stage/Applications"
+hdiutil create -quiet -volname "Shelfmark $version" -srcfolder "$stage" -fs HFS+ -format UDZO -ov "$dmg"
+hdiutil verify -quiet "$dmg"
+
 echo "built $app ($(lipo -archs "$app/Contents/MacOS/Shelfmark"), version $version)"
 echo "zip   $zip"
+echo "dmg   $dmg"

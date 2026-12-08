@@ -76,7 +76,10 @@ with Valve or Steam.
 
 ### Install
 
-1. Download `Shelfmark-x.y.z.zip`, open it, and drag **Shelfmark** to Applications.
+1. Download `Shelfmark-x.y.z.dmg` from the
+   [Releases page](https://github.com/metetolga/steam-shelfmark/releases/latest),
+   open it, and drag **Shelfmark** onto the Applications folder next to it.
+   (`Shelfmark-x.y.z.zip` holds the same app, if you prefer a zip.)
 2. Open it. The first time, macOS refuses: *"Shelfmark" Not Opened. Apple could
    not verify "Shelfmark" is free of malware…* Click **Done**.
 3. Open **System Settings → Privacy & Security**, scroll down to *"Shelfmark" was
@@ -97,7 +100,7 @@ From the repo root (needs Xcode, not just the Command Line Tools, and
 `brew install nlohmann-json`):
 
 ```sh
-macos/make_app.sh        # dist/Shelfmark.app and dist/Shelfmark-x.y.z.zip
+macos/make_app.sh        # dist/Shelfmark.app, Shelfmark-x.y.z.zip and .dmg
 swift run Shelfmark      # or run it straight from the source
 # on a copy instead of Steam's own file:
 swift run Shelfmark -appinfo /path/to/appinfo.vdf -overrides /path/to/overrides.json
