@@ -22,9 +22,8 @@ import Testing
   let model = makeModel(f, steam: FakeSteam())
   model.load()
   #expect(model.loadError == nil)
+  #expect(!model.knowsLibrary)  // a copy: no Steam library data, so games and demos
   #expect(model.visibleGames.map(\.id) == [70, 220, 380])  // the tool (7) is hidden
-  model.filter = .all
-  #expect(model.visibleGames.map(\.id) == [7, 70, 220, 380])
   model.filter = .edited
   #expect(model.visibleGames.isEmpty)
   model.setSortAs("Zed", for: try #require(shown(model, 220)))
@@ -192,4 +191,81 @@ import Testing
   model.restoreOriginal(try #require(shown(model, 70)))
   #expect(shown(model, 70)?.sortAs == nil)
   #expect(shown(model, 70)?.edit == nil)
+}
+
+@MainActor @Test func gamesAreTheOnesInSteamsLibrary() throws {
+  let f = try Fixture(hex: mixedFixtureHex, steamLayout: true)
+  defer { f.remove() }
+  let model = makeModel(f, steam: FakeSteam())
+  model.load()
+  #expect(!model.knowsLibrary)  // Steam's layout, but nothing opened yet: games and demos
+  #expect(model.visibleGames.map(\.id) == [70, 220, 380])
+
+  try f.openInLibrary([220, 7])  // a tool can be in the library too
+  model.refresh()
+  #expect(model.knowsLibrary)
+  #expect(model.visibleGames.map(\.id) == [7, 220])
+  #expect(shown(model, 220)?.openedInLibrary == true)
+  #expect(shown(model, 70)?.openedInLibrary == false)
+
+  // An edited app always shows, in the library or not.
+  model.setName("Mine", for: try #require(shown(model, 70)))
+  #expect(model.visibleGames.map(\.id) == [7, 70, 220])
+  model.search = "mine"
+  #expect(model.visibleGames.map(\.id) == [70])
+}
+
+@MainActor @Test func restoringSeveralAsksFirstAndWritesOnce() throws {
+  let f = try Fixture(hex: mixedFixtureHex)
+  defer { f.remove() }
+  let model = makeModel(f, steam: FakeSteam())
+  model.load()
+  for id: UInt32 in [70, 220, 380] { model.setName("Mine \(id)", for: try #require(shown(model, id))) }
+  #expect(model.editedCount == 3)
+  #expect(model.restorable([7, 70]) == [70])  // 7 has no edit
+
+  // One: straight away.
+  model.requestRestore([70, 7])
+  #expect(model.restoreRequest == nil)
+  #expect(shown(model, 70)?.name == "Half-Life")
+
+  // Several: asks; cancelling changes nothing.
+  model.requestRestore([220, 380])
+  #expect(model.restoreRequest?.appIds == [220, 380])
+  #expect(model.restoreRequest?.title == "Restore the originals of 2 games?")
+  model.restoreRequest = nil
+  #expect(model.editedCount == 2)
+
+  // Restore all: one write, so one backup, for both.
+  let backups = f.backups
+  model.requestRestoreAll()
+  #expect(model.restoreRequest?.appIds == [220, 380])
+  model.confirmRestore()
+  #expect(model.restoreRequest == nil)
+  #expect(model.editedCount == 0)
+  #expect(shown(model, 220)?.name == "Half-Life 2")
+  #expect(f.backups == backups + 1)
+  model.requestRestoreAll()
+  #expect(model.restoreRequest == nil)  // nothing left to restore
+}
+
+@MainActor @Test func restoringSeveralWhileSteamRunsIsQueued() async throws {
+  let f = try Fixture(hex: mixedFixtureHex)
+  defer { f.remove() }
+  let steam = FakeSteam()
+  let model = makeModel(f, steam: steam)
+  model.load()
+  model.setName("A", for: try #require(shown(model, 70)))
+  model.setSortAs("B", for: try #require(shown(model, 220)))
+  steam.running = true
+  model.requestRestore([70, 220])
+  model.confirmRestore()
+  #expect(shown(model, 70)?.name == "A")  // not yet
+  #expect(shown(model, 70)?.effectiveName == "Half-Life")
+  #expect(model.restorable([70, 220]).isEmpty)  // already queued
+  steam.running = false
+  await model.steamDidQuit()
+  #expect(shown(model, 70)?.name == "Half-Life")
+  #expect(shown(model, 220)?.sortAs == nil)
+  #expect(model.editedCount == 0)
 }

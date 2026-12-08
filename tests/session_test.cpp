@@ -31,6 +31,8 @@ static_assert(noexcept(std::declval<Session&>().applyAll(WriteMode::Apply)));
 static_assert(noexcept(std::declval<Session&>().remove(1, RevertFields{}, WriteMode::Apply)));
 static_assert(noexcept(std::declval<const Session&>().listOverrides()));
 static_assert(noexcept(std::declval<const Session&>().games()));
+static_assert(noexcept(std::declval<const Session&>().knowsLibrary()));
+static_assert(noexcept(std::declval<Session&>().removeMany(std::declval<const AppIdList&>(), WriteMode::Apply)));
 static_assert(noexcept(std::declval<const Session&>().games(std::declval<const OverridesListing&>())));
 static_assert(noexcept(std::declval<const Session&>().steamRunning()));
 static_assert(noexcept(std::declval<const Session&>().appinfoPath()));
@@ -405,6 +407,79 @@ void testGames() {
   }
 }
 
+// Steam's library: which apps have a page cache under userdata/*/config/librarycache.
+void testLibrary() {
+  Dir d;
+  const fs::path steam = d.root / "Steam";
+  const fs::path vdf = steam / "appcache" / "appinfo.vdf";
+  fs::create_directories(vdf.parent_path());
+  writeFile(vdf, makeMixedFile(29));
+  const Session s = Session::open({vdf, d.root / "o.json"});
+  CHECK(!s.knowsLibrary() && appsOpenedInLibrary(vdf).empty());  // no userdata yet
+  for (const auto& g : s.games()) CHECK(!g.openedInLibrary);
+
+  auto touch = [](const fs::path& p) {
+    fs::create_directories(p.parent_path());
+    writeFile(p, {});
+  };
+  touch(steam / "userdata" / "111" / "config" / "librarycache" / "70.json");
+  touch(steam / "userdata" / "111" / "config" / "librarycache" / "abc.json");    // not an app id
+  touch(steam / "userdata" / "111" / "config" / "librarycache" / "0.json");      // not an app id
+  touch(steam / "userdata" / "111" / "config" / "librarycache" / "380.txt");     // not .json
+  touch(steam / "userdata" / "111" / "config" / "librarycache" / "12x.json");    // not a number
+  touch(steam / "userdata" / "222" / "config" / "librarycache" / "7.json");      // a second account
+  fs::create_directories(steam / "userdata" / "333");                            // an account without one
+  CHECK(appsOpenedInLibrary(vdf) == (std::set<std::uint32_t>{7, 70}));
+  CHECK(s.knowsLibrary());
+  std::vector<std::uint32_t> opened;
+  for (const auto& g : s.games())
+    if (g.openedInLibrary) opened.push_back(g.appId);
+  CHECK(opened == (std::vector<std::uint32_t>{7, 70}));
+
+  // Only for <Steam>/appcache/appinfo.vdf: a copy elsewhere knows no library.
+  const fs::path copy = d.root / "appinfo.vdf";
+  fs::copy_file(vdf, copy);
+  CHECK(appsOpenedInLibrary(copy).empty() && !Session::open({copy, d.root / "o.json"}).knowsLibrary());
+}
+
+// Restoring several apps: one write, one backup.
+void testRemoveMany() {
+  Dir d;
+  const fs::path vdf = d.root / "appinfo.vdf";  // backupsIn counts "appinfo.vdf.bak-*"
+  writeFile(vdf, makeMixedFile(29));
+  const auto pristine = readFile(vdf);
+  Session s = Session::open({vdf, d.root / "o.json"});
+  CHECK(s.setField(70, Field::Name, "A", WriteMode::Apply).status.ok());
+  CHECK(s.setField(220, Field::SortAs, "B", WriteMode::Apply).status.ok());
+  CHECK(s.setField(380, Field::Name, "C", WriteMode::Apply).status.ok());
+  const auto backups = backupsIn(d.root);
+
+  // An app without a saved edit fails the whole call; nothing is written.
+  const auto bad = s.removeMany({70, 7}, WriteMode::Apply);
+  CHECK(bad.status.code == ErrorCode::NoSavedEdit && bad.status.message.find("app 7") != std::string::npos);
+  CHECK(backupsIn(d.root) == backups && s.listOverrides().rows.size() == 3);
+
+  // Save-only (Steam running): all queued, appinfo.vdf untouched.
+  const auto queued = s.removeMany({220, 70}, WriteMode::SaveOnly);
+  CHECK(queued.status.ok() && queued.write.pending && !queued.write.wroteAppinfo);
+  CHECK(queued.apps.size() == 2 && queued.apps[0].appId == 70 && queued.apps[1].appId == 220);
+  CHECK(queued.apps[0].fields.at(0).outcome == RevertOutcome::RestorePending);
+  CHECK(backupsIn(d.root) == backups);
+
+  // Now for real, duplicates ignored: one backup for all three.
+  const auto all = s.removeMany({380, 70, 220, 70}, WriteMode::Apply);
+  CHECK(all.status.ok() && all.write.wroteAppinfo && all.apps.size() == 3);
+  CHECK(backupsIn(d.root) == backups + 1);
+  for (const auto& a : all.apps) CHECK(a.fields.at(0).outcome == RevertOutcome::Restored && a.write.wroteAppinfo);
+  CHECK(s.listOverrides().rows.empty());
+  // Back to the original bytes, except the "sortas" key left in the string table.
+  CHECK(*s.file().find(70)->name() == "Half-Life" && *s.file().find(380)->name() == "HL2 Episode One Demo");
+  CHECK(s.file().find(220)->data.findPath({"appinfo", "common", "sortas"}) == nullptr);
+  CHECK(readFile(vdf) != pristine);  // the string table keeps "sortas"
+
+  CHECK(s.removeMany({}, WriteMode::Apply).write.nothingToDo);
+}
+
 void testWaitForSteamToQuit() {
   using Clock = std::chrono::steady_clock;
   using namespace std::chrono_literals;
@@ -462,6 +537,8 @@ int main() {
   testSaveOnly();
   testEditingOurOwnEdit();
   testGames();
+  testLibrary();
+  testRemoveMany();
   testWaitForSteamToQuit();
   testBackupPolicy();
   return testResult();

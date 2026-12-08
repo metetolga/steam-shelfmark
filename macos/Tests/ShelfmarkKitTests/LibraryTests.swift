@@ -95,9 +95,34 @@ func fixtureDir(hex: String = fixtureHex) throws -> URL {
 /// A fixture dir with paths, and a library over it.
 struct Fixture {
   let dir: URL
-  var appinfo: String { dir.appendingPathComponent("appinfo.vdf").path }
+  /// Laid out like Steam's folder: <dir>/appcache/appinfo.vdf, next to userdata/.
+  let steamLayout: Bool
+  var appinfo: String {
+    (steamLayout ? dir.appendingPathComponent("appcache/appinfo.vdf") : dir.appendingPathComponent("appinfo.vdf")).path
+  }
   var overrides: String { dir.appendingPathComponent("overrides.json").path }
-  init(hex: String = fixtureHex) throws { dir = try fixtureDir(hex: hex) }
+  init(hex: String = fixtureHex, steamLayout: Bool = false) throws {
+    dir = try fixtureDir(hex: hex)
+    self.steamLayout = steamLayout
+    if steamLayout {
+      let appcache = dir.appendingPathComponent("appcache")
+      try FileManager.default.createDirectory(at: appcache, withIntermediateDirectories: true)
+      try FileManager.default.moveItem(at: dir.appendingPathComponent("appinfo.vdf"),
+                                      to: appcache.appendingPathComponent("appinfo.vdf"))
+    }
+  }
+  /// As Steam does when the user opens these games' pages in its library.
+  func openInLibrary(_ ids: [UInt32]) throws {
+    let cache = dir.appendingPathComponent("userdata/12345/config/librarycache")
+    try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
+    for id in ids { try Data("{}".utf8).write(to: cache.appendingPathComponent("\(id).json")) }
+  }
+  /// Backups of the fixture (written next to it, since it isn't Steam's own file).
+  var backups: Int {
+    let folder = URL(fileURLWithPath: appinfo).deletingLastPathComponent().path
+    return ((try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? [])
+      .filter { $0.hasPrefix("appinfo.vdf.bak-") }.count
+  }
   func library() throws -> Library { try Library(appinfoPath: appinfo, overridesPath: overrides) }
   func remove() { try? FileManager.default.removeItem(at: dir) }
   /// Put the original fixture back, as a Steam update would.

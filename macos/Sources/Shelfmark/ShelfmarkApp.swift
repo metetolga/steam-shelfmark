@@ -25,6 +25,11 @@ struct ShelfmarkApp: App {
     }
     .commands {
       CommandGroup(replacing: .newItem) {}
+      CommandGroup(after: .pasteboard) {
+        Divider()
+        Button("Restore All Originals…") { model.requestRestoreAll() }
+          .disabled(model.editedCount == 0)
+      }
       CommandGroup(after: .toolbar) {
         Button("Reload") { model.refresh() }
           .keyboardShortcut("r")

@@ -41,6 +41,7 @@ endif()
 add_library(shelfmark_io
   src/io/file_lock.cpp
   src/io/safe_replace.cpp
+  src/io/steam_library.cpp
   src/io/steam_process.cpp
 )
 target_link_libraries(shelfmark_io PUBLIC appinfo)

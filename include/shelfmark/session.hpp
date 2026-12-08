@@ -158,6 +158,15 @@ struct RemoveResult {
   WriteResult write;
 };
 
+// A list of app ids (a named type, so Swift can build one).
+using AppIdList = std::vector<std::uint32_t>;
+
+struct RemoveManyResult {
+  Status status;
+  std::vector<RemoveResult> apps;  // in app-id order; each carries the shared `write`
+  WriteResult write;
+};
+
 // Is appinfo/common/type a game ("game" or "demo", any case)? Everything else
 // in appinfo.vdf (tools, configs, DLC, applications) is filtered out by default.
 bool isGameType(std::string_view type) noexcept;
@@ -171,6 +180,7 @@ struct GameRow {
   bool isGame = false;  // isGameType(type)
   bool hasSavedEdit = false;
   OverrideState editState = OverrideState::Active;  // meaningful if hasSavedEdit
+  bool openedInLibrary = false;  // see appsOpenedInLibrary (io.hpp)
 };
 
 inline constexpr std::size_t kBackupsKept = 10;
@@ -219,12 +229,18 @@ class Session {
   // Restore recorded originals where appinfo.vdf still has our value, and drop
   // the edit. With SaveOnly, restoring is queued for the next apply instead.
   RemoveResult remove(std::uint32_t appId, RevertFields fields, WriteMode mode) noexcept;
+  // remove (all fields) for several apps in one write and one backup. All or
+  // nothing: an app without a saved edit fails the whole call.
+  RemoveManyResult removeMany(const AppIdList& appIds, WriteMode mode) noexcept;
 
   OverridesListing listOverrides() const noexcept;
   std::vector<GameRow> games() const noexcept;
   // The same with a listing the caller already has (listOverrides() reads the
   // saved edits and does a dry-run apply; the app needs both, so it calls it once).
   std::vector<GameRow> games(const OverridesListing& listing) const noexcept;
+  // Did appsOpenedInLibrary find anything (Steam's own folder layout, with
+  // library data)? If not, front ends fall back to the game-type filter.
+  bool knowsLibrary() const noexcept;
 
   // For the CLI's read-only commands. Valid only if status().ok().
   const appinfo::AppInfoFile& file() const { return file_; }

@@ -9,10 +9,21 @@ import Observation
 @MainActor @Observable
 public final class LibraryModel {
   public enum Filter: String, CaseIterable, Identifiable, Sendable {
+    /// The user's games: opened in Steam's library, or edited. Without
+    /// library data (a copy of appinfo.vdf): every game and demo.
     case games = "Games"
     case edited = "Edited"
-    case all = "All"
     public var id: Self { self }
+  }
+
+  /// A restore waiting for the user to confirm it (several apps at once).
+  public struct RestoreRequest: Identifiable, Equatable, Sendable {
+    public let id = UUID()
+    public let appIds: [UInt32]
+    public var title: String {
+      appIds.count == 1 ? "Restore the original name and sort-as?"
+                        : "Restore the originals of \(appIds.count) games?"
+    }
   }
 
   public enum Notice: Equatable, Sendable {
@@ -27,6 +38,10 @@ public final class LibraryModel {
   /// Waiting for Steam to finish quitting, then applying.
   public private(set) var applyingAfterQuit = false
   public var notice: Notice?
+  /// Shown as a confirmation dialog; `confirmRestore()` carries it out.
+  public var restoreRequest: RestoreRequest?
+  /// appinfo.vdf is Steam's own and Steam's library data was found.
+  public private(set) var knowsLibrary = false
   public var filter: Filter = .games
   public var search = ""
 
@@ -52,9 +67,11 @@ public final class LibraryModel {
     let needle = search.trimmingCharacters(in: .whitespaces)
     return games.filter { game in
       switch filter {
-      case .games: guard game.isGame else { return false }
-      case .edited: guard game.hasSavedEdit else { return false }
-      case .all: break
+      case .games:
+        let mine = knowsLibrary ? game.openedInLibrary : game.isGame
+        guard mine || game.hasSavedEdit else { return false }
+      case .edited:
+        guard game.hasSavedEdit else { return false }
       }
       return needle.isEmpty || LibraryModel.matches(game, needle)
     }
@@ -119,8 +136,34 @@ public final class LibraryModel {
 
   /// Drop the saved edit and put Steam's originals back.
   public func restoreOriginal(_ game: Game) {
-    guard let edit = game.edit else { return }
-    restore(game, name: edit.name != nil, sortAs: edit.sortAs != nil)
+    restore(appIds: [game.id])
+  }
+
+  /// Of these apps, the ones a restore would change (edited, not already queued).
+  public func restorable(_ ids: Set<UInt32>) -> [UInt32] {
+    games.filter { ids.contains($0.id) && $0.edit != nil && $0.edit?.restoreQueued != true }.map(\.id)
+  }
+
+  /// Restore the selected apps: one at once, several after confirming.
+  public func requestRestore(_ ids: Set<UInt32>) {
+    let targets = restorable(ids)
+    if targets.count == 1 {
+      restore(appIds: targets)
+    } else if !targets.isEmpty {
+      restoreRequest = RestoreRequest(appIds: targets)
+    }
+  }
+
+  /// Restore every edited app, after confirming.
+  public func requestRestoreAll() {
+    let targets = restorable(Set(games.map(\.id)))
+    if !targets.isEmpty { restoreRequest = RestoreRequest(appIds: targets) }
+  }
+
+  public func confirmRestore() {
+    guard let request = restoreRequest else { return }
+    restoreRequest = nil
+    restore(appIds: request.appIds)
   }
 
   /// Apply waiting edits now. Steam must not be running.
@@ -164,6 +207,12 @@ public final class LibraryModel {
 
   private func restore(_ game: Game, name: Bool, sortAs: Bool) {
     write { library, mode in try library.restore(game.id, name: name, sortAs: sortAs, mode: mode) }
+  }
+
+  /// All fields of these apps, in one write (one backup).
+  private func restore(appIds: [UInt32]) {
+    guard !appIds.isEmpty else { return }
+    write { library, mode in try library.restore(appIds, mode: mode) }
   }
 
   /// Write straight into appinfo.vdf, or save as pending while Steam runs.
@@ -214,6 +263,7 @@ public final class LibraryModel {
 
   private func refreshGames() {
     games = library?.games() ?? []
+    knowsLibrary = library?.knowsLibrary ?? false
   }
 
   private static func matches(_ game: Game, _ needle: String) -> Bool {

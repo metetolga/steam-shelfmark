@@ -27,16 +27,20 @@ public struct Game: Identifiable, Equatable, Sendable {
   public let type: String
   /// A game or demo; everything else in appinfo.vdf (tools, configs, DLC) is not.
   public let isGame: Bool
+  /// The user has opened this app's page in Steam's library (see Library.knowsLibrary).
+  public let openedInLibrary: Bool
   public var hasSavedEdit: Bool { edit != nil }
   /// nil: no saved edit for this app.
   public let edit: SavedEdit?
 
-  public init(id: UInt32, name: String, sortAs: String?, type: String, isGame: Bool, edit: SavedEdit?) {
+  public init(id: UInt32, name: String, sortAs: String?, type: String, isGame: Bool,
+              openedInLibrary: Bool = false, edit: SavedEdit?) {
     self.id = id
     self.name = name
     self.sortAs = sortAs
     self.type = type
     self.isGame = isGame
+    self.openedInLibrary = openedInLibrary
     self.edit = edit
   }
 }
@@ -154,9 +158,14 @@ public final class Library {
     }
     return session.games(listing).map { row in
       Game(id: row.appId, name: String(row.name), sortAs: Optional(fromCxx: row.sortas).map(String.init),
-           type: String(row.type), isGame: row.isGame, edit: edits[row.appId])
+           type: String(row.type), isGame: row.isGame, openedInLibrary: row.openedInLibrary,
+           edit: edits[row.appId])
     }
   }
+
+  /// Does Steam's folder say which apps are in the user's library (pages
+  /// opened there)? False for a copy of appinfo.vdf, or a Steam without that data.
+  public var knowsLibrary: Bool { session.knowsLibrary() }
 
   /// Re-read appinfo.vdf if it changed on disk (Steam quit or updated it).
   public func reload() throws {
@@ -180,6 +189,14 @@ public final class Library {
     fields.name = name
     fields.sortas = sortAs
     try Library.check(session.remove(appId, fields, mode.cxx).status)
+  }
+
+  /// `restore` for several apps (all fields) in one write and one backup. All or
+  /// nothing: an app without a saved edit fails the call.
+  public func restore(_ appIds: [UInt32], mode: WriteMode = .apply) throws {
+    var list = shelfmark.AppIdList()
+    for id in appIds { list.push_back(id) }
+    try Library.check(session.removeMany(list, mode.cxx).status)
   }
 
   /// Write every saved edit (and queued restore) into appinfo.vdf.

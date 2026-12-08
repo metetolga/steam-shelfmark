@@ -79,10 +79,13 @@ swift run Shelfmark
 swift run Shelfmark -appinfo /path/to/appinfo.vdf -overrides /path/to/overrides.json
 ```
 
-A table of your games (or everything in appinfo.vdf, or only what you edited),
-with search. Click a name or sort-as to edit it; Return or clicking away saves.
-An empty sort-as, or typing the original back, drops the edit; right-click
-→ Restore Original drops both. While Steam runs, edits are saved and marked
+A table of your games (or only the ones you edited), with search. "Your games"
+are the ones whose page you've opened in Steam's library: Steam's files don't
+say which games you own, and its cache holds many you don't. Click a name or
+sort-as to edit it; Return or clicking away saves. An empty sort-as, or typing
+the original back, drops the edit. To undo edits, select games (⌘/⇧-click) and
+click ↺ (or right-click → Restore Original); Edit → Restore All Originals…
+undoes everything. While Steam runs, edits are saved and marked
 "Waiting for Steam to quit"; when Steam quits, the app waits for it to finish
 writing its file and applies them. Edits that were still waiting when the app
 was closed are applied the next time it starts with Steam not running. It uses

@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <set>
 #include <span>
 #include <stdexcept>
 #include <string_view>
@@ -19,6 +20,14 @@ namespace shelfmark {
 // names a different process to treat as Steam.
 // Throws on platforms where this can't be checked.
 bool isSteamRunning();
+
+// Apps whose page the user has opened in Steam's library: Steam keeps a
+// "<appid>.json" for each in userdata/<account>/config/librarycache/ (seen
+// 2026-12-08: written when a game's library page is first shown; nothing local
+// lists owned games reliably, licensecache is encrypted). `appinfo` must be
+// <Steam>/appcache/appinfo.vdf; for any other path, or if nothing is found, the
+// set is empty. All accounts on the Mac are combined. Never throws.
+std::set<std::uint32_t> appsOpenedInLibrary(const std::filesystem::path& appinfo) noexcept;
 
 struct ReplaceHooks {
   // Gets the temp file's bytes as re-read from disk; throw to abort.

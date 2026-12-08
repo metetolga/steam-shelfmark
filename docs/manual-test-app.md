@@ -78,3 +78,26 @@ Quit Steam, then `cp ~/appinfo.vdf.before-app "$F"` restores the file; the app's
 are in `~/Library/Application Support/steam-shelfmark/backups/` (`$B backups`).
 
 Send back: which ✅ didn't hold, and the time in step 5.
+
+# Part 2 (0.5.3): the Games filter and restoring several games
+
+Steam quit, then `swift run Shelfmark`.
+
+1. ✅ The filter has two segments, **Games** and **Edited**. Games shows your library: BG3,
+   Elden Ring, Skyrim SE, Deadlock, Warframe (its page was opened) and nothing you don't own.
+   Hover over the segments: the tooltip explains "opened its page in Steam's library".
+2. Give two games a sort-as (e.g. Elden Ring `ZZZ 1`, Deadlock `ZZZ 2`), then ⌘-click both rows.
+   ✅ The ↺ toolbar button is enabled; its tooltip says "Restore the originals of the 2 selected games".
+3. Click ↺. ✅ A dialog "Restore the originals of 2 games?"; **Cancel** changes nothing.
+   Click ↺ again → **Restore**. ✅ Both sort-as cells are empty, no status.
+   ```sh
+   ls -t ~/Library/Application\ Support/steam-shelfmark/backups | head -3
+   ```
+   ✅ Only **one** new backup for the two games.
+4. Give one game a sort-as, right-click it → **Restore Original**. ✅ Restored at once, no dialog.
+5. With Steam quit, give Elden Ring a sort-as `ZZZ 1` (written now). Start Steam, then give
+   Deadlock a sort-as `ZZZ 2` (saved, waiting for Steam to quit).
+   **Edit → Restore All Originals…** → ✅ dialog for 2 (or more, if others are still edited) → Restore.
+   ✅ Deadlock loses its status at once (its edit never reached Steam's file, so it's just dropped);
+   Elden Ring shows "Restoring when Steam quits".
+   Quit Steam. ✅ "Applied 1 edit to Steam's library."; the Edited segment is empty.

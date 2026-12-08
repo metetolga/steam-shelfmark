@@ -6,7 +6,7 @@ import SwiftUI
 struct ContentView: View {
   @Bindable var model: LibraryModel
   @State private var sortOrder = [KeyPathComparator(\Game.sortKey, comparator: .localizedStandard)]
-  @State private var selection: Game.ID?
+  @State private var selection = Set<Game.ID>()
 
   var body: some View {
     Group {
@@ -34,7 +34,16 @@ struct ContentView: View {
           ForEach(LibraryModel.Filter.allCases) { Text($0.rawValue).tag($0) }
         }
         .pickerStyle(.segmented)
-        .help("Games: games and demos. Edited: apps you renamed. All: everything in appinfo.vdf, tools included.")
+        .help(model.knowsLibrary
+              ? "Games: the games in your Steam library (a game appears once you've opened its page in Steam's library). Edited: the ones you changed."
+              : "Games: every game and demo Steam has information about. Edited: the ones you changed.")
+      }
+      ToolbarItem {
+        let targets = model.restorable(selection)
+        Button("Restore Original", systemImage: "arrow.uturn.backward") { model.requestRestore(selection) }
+          .disabled(targets.isEmpty)
+          .help(targets.count > 1 ? "Restore the originals of the \(targets.count) selected games"
+                                  : "Restore the selected game's original name and sort-as")
       }
       ToolbarItem {
         Button("Apply Now", systemImage: "square.and.arrow.down") { model.applyNow() }
@@ -70,14 +79,30 @@ struct ContentView: View {
       .width(min: 50, ideal: 60, max: 110)
     }
     .contextMenu(forSelectionType: Game.ID.self) { ids in
-      if let id = ids.first, let game = model.games.first(where: { $0.id == id }) {
-        Button("Restore Original") { model.restoreOriginal(game) }
-          .disabled(game.edit == nil || game.edit?.restoreQueued == true)
+      let targets = model.restorable(ids)
+      if !ids.isEmpty {
+        Button(targets.count > 1 ? "Restore \(targets.count) Originals" : "Restore Original") {
+          model.requestRestore(ids)
+        }
+        .disabled(targets.isEmpty)
+      }
+      if ids.count == 1, let id = ids.first {
         Button("Copy App ID") {
           NSPasteboard.general.clearContents()
-          NSPasteboard.general.setString(String(game.id), forType: .string)
+          NSPasteboard.general.setString(String(id), forType: .string)
         }
       }
+    }
+    .confirmationDialog(model.restoreRequest?.title ?? "", isPresented: Binding(
+      get: { model.restoreRequest != nil },
+      set: { if !$0 { model.restoreRequest = nil } })
+    ) {
+      Button("Restore", role: .destructive) { model.confirmRestore() }
+      Button("Cancel", role: .cancel) { model.restoreRequest = nil }
+    } message: {
+      Text(model.steamRunning
+           ? "Their names and sort-as go back to what Steam had, once Steam quits."
+           : "Their names and sort-as go back to what Steam had.")
     }
   }
 
