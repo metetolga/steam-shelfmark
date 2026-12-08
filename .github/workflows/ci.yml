@@ -84,6 +84,8 @@ jobs:
           test "$(lipo -archs dist/Shelfmark.app/Contents/MacOS/Shelfmark)" = "x86_64 arm64"
           test "$(defaults read "$PWD/dist/Shelfmark.app/Contents/Info" CFBundleShortVersionString)" = "$(cat VERSION)"
           test "$(defaults read "$PWD/dist/Shelfmark.app/Contents/Info" CFBundleIdentifier)" = "io.github.metetolga.steam-shelfmark"
+          test -s dist/Shelfmark.app/Contents/Resources/AppIcon.icns
+          test "$(defaults read "$PWD/dist/Shelfmark.app/Contents/Info" CFBundleIconFile)" = "AppIcon"
           codesign --verify --strict dist/Shelfmark.app
           unzip -tq "dist/Shelfmark-$(cat VERSION).zip"
           hdiutil verify -quiet "dist/Shelfmark-$(cat VERSION).dmg"

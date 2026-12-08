@@ -1,3 +1,5 @@
+<img src="docs/images/icon.png" alt="" width="128" align="right">
+
 # steam-shelfmark
 
 Rename games in your Steam library, locally. A small C++ core reads and writes

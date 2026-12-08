@@ -28,6 +28,20 @@ sed "s/@VERSION@/$version/g" macos/Info.plist.in > "$app/Contents/Info.plist"
 plutil -lint -s "$app/Contents/Info.plist"
 cp LICENSE "$app/Contents/Resources/LICENSE"
 
+# The icon: drawn at 1024 px by macos/icon/draw_icon.swift, scaled to every
+# size macOS uses, packed into AppIcon.icns (Info.plist: CFBundleIconFile).
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+swift macos/icon/draw_icon.swift "$stage/icon-1024.png"
+iconset="$stage/AppIcon.iconset"
+mkdir "$iconset"
+for size in 16 32 128 256 512; do
+  sips -z $size $size "$stage/icon-1024.png" --out "$iconset/icon_${size}x${size}.png" >/dev/null
+  double=$((size * 2))
+  sips -z $double $double "$stage/icon-1024.png" --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
+done
+iconutil -c icns "$iconset" -o "$app/Contents/Resources/AppIcon.icns"
+
 # Ad-hoc signature: required for arm64 code and keeps the bundle's files
 # sealed (codesign --verify fails if anything inside changes).
 codesign --force --sign - "$app"
@@ -36,11 +50,11 @@ codesign --verify --strict "$app"
 # ditto keeps the bundle's metadata and signature intact (plain zip may not).
 ditto -c -k --keepParent "$app" "$zip"
 # The disk image: Shelfmark.app next to a link to /Applications.
-stage=$(mktemp -d)
-trap 'rm -rf "$stage"' EXIT
-ditto "$app" "$stage/Shelfmark.app"
-ln -s /Applications "$stage/Applications"
-hdiutil create -quiet -volname "Shelfmark $version" -srcfolder "$stage" -fs HFS+ -format UDZO -ov "$dmg"
+dmgdir="$stage/dmg"
+mkdir "$dmgdir"
+ditto "$app" "$dmgdir/Shelfmark.app"
+ln -s /Applications "$dmgdir/Applications"
+hdiutil create -quiet -volname "Shelfmark $version" -srcfolder "$dmgdir" -fs HFS+ -format UDZO -ov "$dmg"
 hdiutil verify -quiet "$dmg"
 
 echo "built $app ($(lipo -archs "$app/Contents/MacOS/Shelfmark"), version $version)"
