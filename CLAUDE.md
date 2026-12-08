@@ -36,7 +36,7 @@ Version: the `VERSION` file (CMake reads it; `cli_test.sh` checks `--version` ma
 - Backups: Steam's own appinfo.vdf -> `~/Library/Application Support/steam-shelfmark/backups/`; a `-f` file -> next to itself (never mixed). Newest 10 kept, pruned only after a successful write.
 - Dependencies: only nlohmann/json, and only in `shelfmark_overrides`. The `appinfo` core stays dependency-free. One commit per reviewable step; each step builds and passes ctest.
 - Locking: every write (setField/applyAll/remove) takes an exclusive flock on `<overrides dir>/.lock` (wait up to `Paths::lockTimeoutMs`, default 5 s, then `ErrorCode::Busy`), then re-reads appinfo.vdf if it changed on disk, so a long-lived session (the app) never writes a stale copy over another process's (or Steam's) changes. Dry runs don't lock.
-- Apply on Steam quit: `Session::waitForSteamToQuit(timeoutMs, quietMs)` waits for the Steam process to exit, then until appinfo.vdf's size and mtime are unchanged for `quietMs` (default 1 s). CLI: `apply --when-steam-quits`. Testing hook: `SHELFMARK_STEAM_PROCESS_NAME` makes `isSteamRunning()` look for another process; `cli_test.sh` plays Steam with a copy of `tests/fake_process` (a copy of /bin/sleep can't be used: macOS kills relocated system binaries). Real-Steam timing: pending `docs/manual-test-when-steam-quits.md`.
+- Apply on Steam quit: `Session::waitForSteamToQuit(timeoutMs, quietMs)` waits for the Steam process to exit, then until appinfo.vdf's size and mtime are unchanged for `quietMs` (default 1 s). CLI: `apply --when-steam-quits`. Testing hook: `SHELFMARK_STEAM_PROCESS_NAME` makes `isSteamRunning()` look for another process; `cli_test.sh` plays Steam with a copy of `tests/fake_process` (a copy of /bin/sleep can't be used: macOS kills relocated system binaries). Confirmed against the real Steam (see below).
 - Pending edits (format v2): `WriteMode::SaveOnly` writes only overrides.json, marking the app `"pending": true`; `remove` with SaveOnly queues `"restore": [...]` if the file still has our value. `applyOverrides` carries out restores first, then edits, and clears `pending`. SaveOnly never touches appinfo.vdf, so it skips the Steam-running check. Version-1 files are read and written back as v2.
 - Write order: set/apply save overrides.json first, then appinfo.vdf; remove writes appinfo.vdf first. A failure in between then leaves the saved edits describing at least what's in appinfo.vdf.
 - CLI exit status: 0 ok, 1 error, 2 wrong usage (`UsageError`). New commands go into `kCommands`; `cli_test.sh` checks each has a help page.
@@ -71,6 +71,10 @@ Only list facts checked against a real `appinfo.vdf` (checked 2026-12-07, Steam 
 - Types in the real file (2026-12-08): 121 tool, 52 config, 17 game, 13 dlc, 5 demo, 3 application (213 apps; type spelled in mixed case).
 - Saved edits (milestone 3) confirmed by the user's manual test (2026-12-07, `docs/manual-test-apply.md`): set/apply/remove,
   overwrite detection and the Steam-running refusal all behave as designed against a real Steam.
+- Apply on Steam quit confirmed by the user's manual test (2026-12-08, `docs/manual-test-when-steam-quits.md`): with Steam
+  running, set-sortas is refused and `--save-only` saves it as pending; `apply --when-steam-quits` waited, applied after
+  Steam quit, and Steam's next launch kept the edit (BG3 sorted to the bottom); `remove --sortas` restored the original.
+- Steam's bundle id on macOS: `com.valvesoftware.steam` (`osascript -e 'id of app "Steam"'`), for NSWorkspace quit notifications.
 
 ## Releasing
 1. Bump `VERSION`; push; wait for CI to pass.
