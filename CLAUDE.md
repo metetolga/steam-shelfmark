@@ -24,7 +24,7 @@ Formatting (CI fails otherwise): C++ with **clang-format 18.1.8** exactly (`.cla
 git ls-files -z '*.cpp' '*.hpp' | xargs -0 clang-format -i
 swift format --in-place --recursive macos Package.swift
 ```
-Formatting-only commits go into `.git-blame-ignore-revs`.
+Formatting-only commits go into `.git-blame-ignore-revs`. swift-format comes with Xcode, so CI's version can differ from yours (2026-12-08: CI 6.3.0, local 6.4.4; both agreed). If CI's lint flags code that passes locally, that's the cause: format to what CI wants.
 
 ## Layout
 - `include/appinfo/`, `src/core/`: C++20 core library `appinfo` (no platform code except `defaultAppInfoPath`)
