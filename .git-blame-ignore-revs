@@ -1,0 +1,4 @@
+# Formatting-only commits: git blame skips them (GitHub reads this file;
+# locally: git config blame.ignoreRevsFile .git-blame-ignore-revs).
+# clang-format 18 + swift-format, 2026-12-08
+9117a178caeff78a12c695f0f156bcc2c30bd7c1

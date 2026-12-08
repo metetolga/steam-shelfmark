@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Build and test on macOS: a Release build, and a Debug build with
 # AddressSanitizer + UndefinedBehaviorSanitizer. Tests use generated files only.
+# Also checks formatting: clang-format 18 (C++) and swift-format (Swift).
 name: CI
 
 on:
@@ -16,6 +17,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # C++ formatting: clang-format 18.1.8 exactly (the version .clang-format is
+  # written for; other versions format a few constructs differently).
+  clang-format:
+    name: clang-format
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install clang-format 18
+        run: pipx install clang-format==18.1.8
+      - name: Check formatting
+        run: |
+          clang-format --version
+          git ls-files -z '*.cpp' '*.hpp' | xargs -0 clang-format --dry-run --Werror
+
   build-and-test:
     name: ${{ matrix.name }}
     runs-on: macos-latest
@@ -50,6 +65,10 @@ jobs:
       HOMEBREW_NO_INSTALL_CLEANUP: 1
     steps:
       - uses: actions/checkout@v7
+      - name: Check Swift formatting
+        run: |
+          swift format --version
+          swift format lint --strict --recursive macos Package.swift
       - name: Install nlohmann-json
         run: brew install nlohmann-json
       - name: Build

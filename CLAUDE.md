@@ -19,6 +19,13 @@ swift build && swift test
 CI: `.github/workflows/ci.yml` (macOS; Release, Debug+sanitizers, and the Swift package) on every push to main and every PR.
 Version: the `VERSION` file (CMake reads it; `cli_test.sh` checks `--version` matches).
 
+Formatting (CI fails otherwise): C++ with **clang-format 18.1.8** exactly (`.clang-format`; `pipx install clang-format==18.1.8`), Swift with Xcode's swift-format (`.swift-format`):
+```sh
+git ls-files -z '*.cpp' '*.hpp' | xargs -0 clang-format -i
+swift format --in-place --recursive macos Package.swift
+```
+Formatting-only commits go into `.git-blame-ignore-revs`.
+
 ## Layout
 - `include/appinfo/`, `src/core/`: C++20 core library `appinfo` (no platform code except `defaultAppInfoPath`)
 - `include/shelfmark/io.hpp`, `src/io/`: `shelfmark_io` library: Steam process check (macOS libproc) and `safeReplace` (backup, temp file, validate, rename)
