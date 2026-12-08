@@ -88,6 +88,25 @@ check "bad overrides file left alone" grep -F -q nmae "$OV"
 out=$("$BIN" apply --bogus 2>&1 || true)
 check "unknown option rejected" has "$out" "unknown option --bogus"
 
+# Two CLI processes writing at the same time: the lock serializes them, so
+# no edit is lost (each reads the saved edits and appinfo.vdf under the lock).
+"$FIXTURE" "$VDF" 29
+rm -f "$OV" "$T"/appinfo.vdf.bak-*
+writer() {  # writer <appid> <prefix>
+  i=0
+  while [ $i -lt 20 ]; do run set-name "$1" "$2 $i" >/dev/null || echo "FAIL: writer $1 step $i"; i=$((i + 1)); done
+}
+writer 70 A > "$T/w1.log" 2>&1 &
+p1=$!
+writer 220 B > "$T/w2.log" 2>&1 &
+p2=$!
+wait $p1 $p2
+check "concurrent writers: no errors" test ! -s "$T/w1.log" -a ! -s "$T/w2.log"
+check "concurrent writers: app 70 final" test "$(run name 70)" = "A 19"
+check "concurrent writers: app 220 final" test "$(run name 220)" = "B 19"
+check "concurrent writers: both edits saved" sh -c "grep -F -q '\"A 19\"' '$OV' && grep -F -q '\"B 19\"' '$OV'"
+check "concurrent writers: file valid" run verify
+
 # Backups: listed newest first; only the newest 10 kept.
 "$FIXTURE" "$VDF" 29
 rm -f "$OV" "$T"/appinfo.vdf.bak-*

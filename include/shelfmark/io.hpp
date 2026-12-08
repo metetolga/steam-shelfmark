@@ -3,10 +3,12 @@
 // Kept out of the appinfo core library, which stays free of platform code.
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <span>
+#include <stdexcept>
 #include <string_view>
 #include <vector>
 
@@ -58,5 +60,28 @@ std::filesystem::path defaultBackupDir();
 // ~/Library/Application Support/steam-shelfmark/overrides.json on macOS
 // ($XDG_CONFIG_HOME or ~/.config elsewhere). Throws if HOME is unset.
 std::filesystem::path defaultOverridesPath();
+
+// The lock could not be taken in time: another process holds it.
+struct LockBusy : std::runtime_error {
+  using std::runtime_error::runtime_error;
+};
+
+// An exclusive advisory lock (flock(2)) on `lockFile`, created if missing
+// (with its directory), held until destruction. It serializes processes,
+// and separate FileLock objects in one process exclude each other too.
+class FileLock {
+ public:
+  // Waits up to `timeout`; throws LockBusy if the lock isn't free by then,
+  // std::runtime_error if the file can't be opened.
+  FileLock(const std::filesystem::path& lockFile, std::chrono::milliseconds timeout);
+  ~FileLock();
+  FileLock(FileLock&& other) noexcept;
+  FileLock& operator=(FileLock&&) = delete;
+  FileLock(const FileLock&) = delete;
+  FileLock& operator=(const FileLock&) = delete;
+
+ private:
+  int fd_ = -1;
+};
 
 }  // namespace shelfmark

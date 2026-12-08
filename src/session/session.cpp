@@ -36,6 +36,8 @@ Result guarded(Body&& body) noexcept {
     r.status = {e.code, e.what()};
   } catch (const OverridesError& e) {
     r.status = {ErrorCode::OverridesInvalid, e.what()};
+  } catch (const LockBusy& e) {
+    r.status = {ErrorCode::Busy, e.what()};
   } catch (const std::exception& e) {
     r.status = {ErrorCode::Internal, e.what()};
   } catch (...) {
@@ -132,6 +134,44 @@ Session Session::openAt(const std::string& appinfoPath, const std::string& overr
     return s;
   }
   return open(p);
+}
+
+void Session::refreshFromDisk() {
+  std::vector<std::uint8_t> now;
+  try {
+    now = readFile(paths_.appinfo);
+  } catch (const std::exception& e) {
+    throw Failure(ErrorCode::AppinfoUnreadable, "cannot read " + paths_.appinfo.string() + ": " + e.what());
+  }
+  if (now == bytes_) return;
+  try {
+    file_ = AppInfoFile::parse(now);
+  } catch (const std::exception& e) {
+    throw Failure(ErrorCode::AppinfoInvalid,
+                  paths_.appinfo.string() + " is not a Steam appinfo.vdf this tool can read: " + e.what());
+  }
+  bytes_ = std::move(now);
+}
+
+std::optional<FileLock> Session::lockForWriting(WriteMode mode) const {
+  if (mode == WriteMode::DryRun || paths_.overrides.empty()) return std::nullopt;
+  return std::optional<FileLock>(std::in_place, paths_.overrides.parent_path() / ".lock",
+                                 std::chrono::milliseconds(paths_.lockTimeoutMs));
+}
+
+Status Session::reload() noexcept {
+  struct R {
+    Status status;
+  };
+  return guarded<R>([&](R&) {
+    if (status_.code != ErrorCode::None && status_.code != ErrorCode::AppinfoInvalid) {
+      *this = open(paths_);  // e.g. the file was missing at open
+      if (!status_.ok()) throw Failure(status_.code, status_.message);
+      return;
+    }
+    refreshFromDisk();
+    status_ = {};
+  }).status;
 }
 
 bool isSteamsAppinfo(const fs::path& appinfo) noexcept {
@@ -281,6 +321,8 @@ struct Writer {
 SetResult Session::setField(std::uint32_t appId, Field field, const std::string& value, WriteMode mode) noexcept {
   return guarded<SetResult>([&](SetResult& r) {
     if (!status_.ok()) throw Failure(status_.code, status_.message);
+    const auto lock = lockForWriting(mode);
+    refreshFromDisk();
     r.appId = appId;
     if (!file_.find(appId)) throw Failure(ErrorCode::UnknownApp, "app " + std::to_string(appId) + " is not in appinfo.vdf");
     r.nameBefore = commonString(file_, appId, "name");
@@ -316,6 +358,8 @@ ApplyResult Session::applyAll(WriteMode mode) noexcept {
       r.noSavedEdits = true;
       return;
     }
+    const auto lock = lockForWriting(mode);
+    refreshFromDisk();
     Overrides all = writer.loadOverrides();
     AppInfoFile edited = file_;
     const auto report = applyOverrides(edited, all);
@@ -376,6 +420,8 @@ OverridesListing Session::listOverrides() const noexcept {
 RemoveResult Session::remove(std::uint32_t appId, RevertFields fields, WriteMode mode) noexcept {
   return guarded<RemoveResult>([&](RemoveResult& r) {
     if (!status_.ok()) throw Failure(status_.code, status_.message);
+    const auto lock = lockForWriting(mode);
+    refreshFromDisk();
     r.appId = appId;
     const Writer writer{paths_, isSteamsOwnFile()};
     Overrides all = writer.loadOverrides();

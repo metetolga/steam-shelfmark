@@ -37,6 +37,7 @@ endif()
 
 # --- I/O layer: Steam process check, backup + atomic replace (POSIX/macOS) ---
 add_library(shelfmark_io
+  src/io/file_lock.cpp
   src/io/safe_replace.cpp
   src/io/steam_process.cpp
 )

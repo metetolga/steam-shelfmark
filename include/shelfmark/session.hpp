@@ -16,6 +16,7 @@
 
 #include "appinfo/appinfo.hpp"
 #include "shelfmark/apply.hpp"
+#include "shelfmark/io.hpp"
 
 namespace shelfmark {
 
@@ -30,6 +31,7 @@ enum class ErrorCode {
   NoSavedEdit,        // remove: nothing saved for this app / field
   EditFailed,         // the app's data can't take the edit
   WriteFailed,        // writing a file failed
+  Busy,               // another process is changing the saved edits (the lock wasn't free in time)
   Internal,           // a bug: a check that should never fail did
 };
 
@@ -42,6 +44,9 @@ struct Status {
 struct Paths {
   std::filesystem::path appinfo;    // Steam's appinfo.vdf, or another copy
   std::filesystem::path overrides;  // the saved-edits file
+  // Writes take an exclusive lock on "<overrides dir>/.lock" so the app and
+  // the CLI never interleave; this is how long to wait for it.
+  int lockTimeoutMs = 5000;
   // Steam's appinfo.vdf and our default saved-edits file. If HOME is unset,
   // `overrides` is empty and operations that need it fail with a Status.
   static Paths defaults() noexcept;
@@ -174,6 +179,10 @@ class Session {
   Status status() const { return status_; }
   const Paths& paths() const { return paths_; }
 
+  // Re-read appinfo.vdf if it changed on disk (Steam quit, or another
+  // process wrote it). Every write operation does this itself, under the lock.
+  Status reload() noexcept;
+
   // Is `paths().appinfo` Steam's own file, and is Steam running?
   bool isSteamsOwnFile() const noexcept;
   bool steamRunning() const noexcept;  // only true for Steam's own file
@@ -193,6 +202,9 @@ class Session {
   const std::vector<std::uint8_t>& bytes() const { return bytes_; }
 
  private:
+  void refreshFromDisk();                                           // throws
+  std::optional<FileLock> lockForWriting(WriteMode mode) const;     // throws LockBusy
+
   Status status_;
   Paths paths_;
   std::vector<std::uint8_t> bytes_;

@@ -35,6 +35,7 @@ Version: the `VERSION` file (CMake reads it; `cli_test.sh` checks `--version` ma
 - Never write Steam's file while Steam is running (process `steam_osx`). Back up with a timestamp, write a temp file in the same dir, re-parse it, then rename.
 - Backups: Steam's own appinfo.vdf -> `~/Library/Application Support/steam-shelfmark/backups/`; a `-f` file -> next to itself (never mixed). Newest 10 kept, pruned only after a successful write.
 - Dependencies: only nlohmann/json, and only in `shelfmark_overrides`. The `appinfo` core stays dependency-free. One commit per reviewable step; each step builds and passes ctest.
+- Locking: every write (setField/applyAll/remove) takes an exclusive flock on `<overrides dir>/.lock` (wait up to `Paths::lockTimeoutMs`, default 5 s, then `ErrorCode::Busy`), then re-reads appinfo.vdf if it changed on disk, so a long-lived session (the app) never writes a stale copy over another process's (or Steam's) changes. Dry runs don't lock.
 - Write order: set/apply save overrides.json first, then appinfo.vdf; remove writes appinfo.vdf first. A failure in between then leaves the saved edits describing at least what's in appinfo.vdf.
 - CLI exit status: 0 ok, 1 error, 2 wrong usage (`UsageError`). New commands go into `kCommands`; `cli_test.sh` checks each has a help page.
 - License GPL-3.0-or-later; every source file starts with `// SPDX-License-Identifier: GPL-3.0-or-later`.

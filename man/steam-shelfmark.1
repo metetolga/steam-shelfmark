@@ -173,6 +173,10 @@ and the recorded
 values.
 It may be edited by hand; an entry without a recorded original gets one the
 next time it is applied.
+.It Pa ~/Library/Application Support/steam-shelfmark/.lock
+Taken while writing, so two copies of
+.Nm
+(or the app and the command line) never change files at the same time.
 .It Pa ~/Library/Application Support/steam-shelfmark/backups/
 Backups of Steam's
 .Pa appinfo.vdf ,

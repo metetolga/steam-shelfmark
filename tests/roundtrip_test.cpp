@@ -280,6 +280,27 @@ void testAtomicWrite() {
   fs::remove_all(dir);
 }
 
+void testFileLock() {
+  namespace fs = std::filesystem;
+  using namespace std::chrono_literals;
+  const fs::path dir = makeTempDir();
+  const fs::path lockFile = dir / "nested" / ".lock";  // directory created on demand
+  {
+    shelfmark::FileLock held(lockFile, 0ms);
+    CHECK(fs::exists(lockFile));
+    // A second lock (a separate descriptor, as another process would have) waits, then gives up.
+    const auto start = std::chrono::steady_clock::now();
+    CHECK(throws([&] { shelfmark::FileLock second(lockFile, 150ms); }, "another steam-shelfmark"));
+    CHECK(std::chrono::steady_clock::now() - start >= 150ms);
+    // Moving keeps it held.
+    shelfmark::FileLock moved(std::move(held));
+    CHECK(throws([&] { shelfmark::FileLock second(lockFile, 0ms); }));
+  }
+  // Released on destruction.
+  CHECK(!throws([&] { shelfmark::FileLock again(lockFile, 0ms); }));
+  fs::remove_all(dir);
+}
+
 void testRejectsGarbage() {
   std::vector<std::uint8_t> junk = {1, 2, 3, 4, 5, 6, 7, 8};
   bool threw = false;
@@ -313,6 +334,7 @@ int main() {
   testSafeReplace();
   testAtomicWrite();
   testBackupPolicy();
+  testFileLock();
   testRejectsGarbage();
 
   return testResult();

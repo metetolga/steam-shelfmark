@@ -201,6 +201,66 @@ void testOpenAt() {
   CHECK(Session::openAt((d.root / "nope.vdf").string(), "").status().code == ErrorCode::AppinfoMissing);
 }
 
+void testLocking() {
+  using namespace std::chrono_literals;
+  Dir d;
+  Paths p = d.paths();
+  p.lockTimeoutMs = 100;
+  Session s = Session::open(p);
+  {
+    // Another process holds the lock: writes give up with Busy, a dry run
+    // doesn't need the lock.
+    FileLock other(p.overrides.parent_path() / ".lock", 0ms);
+    const auto busy = s.setField(70, Field::Name, "x", WriteMode::Apply);
+    CHECK(busy.status.code == ErrorCode::Busy);
+    CHECK(!fs::exists(p.overrides));
+    CHECK(s.applyAll(WriteMode::Apply).status.ok());  // no saved edits yet: nothing to lock
+    CHECK(s.setField(70, Field::Name, "x", WriteMode::DryRun).status.ok());
+  }
+  CHECK(s.setField(70, Field::Name, "x", WriteMode::Apply).status.ok());
+  {
+    FileLock other(p.overrides.parent_path() / ".lock", 0ms);
+    CHECK(s.applyAll(WriteMode::Apply).status.code == ErrorCode::Busy);
+    CHECK(s.remove(70, {}, WriteMode::Apply).status.code == ErrorCode::Busy);
+  }
+}
+
+void testStaleSession() {
+  // Two sessions opened on the same files (the app, and a CLI run). B
+  // writes; A, still holding the old file, must not undo B's change.
+  Dir d;
+  const Paths p = d.paths();
+  Session a = Session::open(p);
+  Session b = Session::open(p);
+  CHECK(b.setField(70, Field::Name, "from B", WriteMode::Apply).status.ok());
+  CHECK(a.setField(220, Field::Name, "from A", WriteMode::Apply).status.ok());
+  const auto disk = AppInfoFile::parse(readFile(p.appinfo));
+  CHECK(*disk.find(70)->name() == "from B");
+  CHECK(*disk.find(220)->name() == "from A");
+  CHECK(*a.file().find(70)->name() == "from B");  // A picked up B's write
+  const auto saved = a.listOverrides();
+  CHECK(saved.rows.size() == 2);
+
+  // reload(): an outside change (Steam quitting) shows up after reload.
+  writeFile(p.appinfo, makeFile(29));
+  CHECK(*a.file().find(70)->name() == "from B");
+  CHECK(a.reload().ok());
+  CHECK(*a.file().find(70)->name() == "Half-Life");
+  CHECK(a.listOverrides().rows[0].state == OverrideState::Overwritten);
+
+  // A session opened while the file was missing recovers with reload().
+  const Paths later{d.root / "later.vdf", p.overrides};
+  Session c = Session::open(later);
+  CHECK(c.status().code == ErrorCode::AppinfoMissing);
+  CHECK(c.reload().code == ErrorCode::AppinfoMissing);
+  writeFile(later.appinfo, makeFile(29));
+  CHECK(c.reload().ok() && c.status().ok() && c.games().size() == 2);
+  // A file that turned invalid is reported, and the session keeps the last good one.
+  writeFile(later.appinfo, std::vector<std::uint8_t>{1, 2, 3});
+  CHECK(c.reload().code == ErrorCode::AppinfoInvalid);
+  CHECK(c.games().size() == 2);
+}
+
 void testBackupPolicy() {
   Dir d;
   CHECK(backupDirFor(d.root / "appinfo.vdf") == d.root);  // not Steam's file: next to it
@@ -218,6 +278,8 @@ int main() {
   for (int v : {27, 28, 29}) testSetApplyRemove(v);
   testErrors();
   testOpenAt();
+  testLocking();
+  testStaleSession();
   testBackupPolicy();
   return testResult();
 }
