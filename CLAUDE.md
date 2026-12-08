@@ -104,4 +104,4 @@ Only list facts checked against a real `appinfo.vdf` (checked 2026-12-07, Steam 
    `brew audit --strict --online --formula metetolga/tap/steam-shelfmark`, `brew style`; then push the tap.
 The formula's test embeds a `make_fixture ... 29` file as hex; regenerate it if the fixture changes.
 App releases (when the user asks): run make_app.sh on the tagged commit (or take CI's artifact), attach the .dmg and .zip to a GitHub Release (`gh release create vx.y.z dist/Shelfmark-x.y.z.dmg dist/Shelfmark-x.y.z.zip`). A bare .app can't be an asset (it's a folder).
-v0.1.0 released 2026-12-08 (tag on 4f5b1cc). v0.5.1 (5267ab0; CLI only). v0.6.2 released 2026-12-08 (tag on 7fc2c1c): GitHub Release with the app (.dmg + .zip from CI), formula bumped.
+v0.1.0 released 2026-12-08 (tag on 4f5b1cc). v0.5.1 (5267ab0; CLI only). v0.6.2 (7fc2c1c). v0.6.3 released 2026-12-08 (tag on 6b346b8, adds the icon): GitHub Release with the app (.dmg + .zip from CI), formula bumped.
