@@ -10,3 +10,5 @@ build*/
 .swiftpm/
 DerivedData/
 *.xcuserstate
+# macos/make_app.sh output
+dist/

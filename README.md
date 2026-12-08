@@ -14,7 +14,7 @@ include/appinfo/   public API: appinfo.hpp (file format), kv.hpp (binary KeyValu
 src/core/          library implementation; bytes.hpp is internal
 src/cli/           `steam-shelfmark` command-line tool
 tests/             synthetic v27/v28/v29 files, parse + byte-identical round-trip
-macos/             Shelfmark, the SwiftUI app (ShelfmarkKit: Swift wrapper + app logic)
+macos/             Shelfmark, the SwiftUI app (ShelfmarkKit: Swift wrapper + app logic; make_app.sh)
 ```
 
 ## Install
@@ -71,13 +71,39 @@ Inspecting: `info`, `dump <appid>`, `header <appid>`, `verify`, `roundtrip`.
 
 ## The macOS app (Shelfmark)
 
-Not packaged yet. From the repo root (needs Xcode):
+Needs macOS 14 or later (Apple Silicon or Intel). Shelfmark is not affiliated
+with Valve or Steam.
+
+### Install
+
+1. Download `Shelfmark-x.y.z.zip`, open it, and drag **Shelfmark** to Applications.
+2. Open it. The first time, macOS refuses: *"Shelfmark" Not Opened. Apple could
+   not verify "Shelfmark" is free of malware…* Click **Done**.
+3. Open **System Settings → Privacy & Security**, scroll down to *"Shelfmark" was
+   blocked to protect your Mac*, click **Open Anyway**, confirm with your
+   password, then **Open Anyway** once more.
+
+That's needed once; after that it opens normally. (Terminal alternative:
+`xattr -dr com.apple.quarantine /Applications/Shelfmark.app`.)
+
+Why the warning: apps from outside the App Store open without it only if
+they're signed with a paid Apple Developer ID and notarized by Apple.
+Shelfmark is signed ad hoc instead. It's open source, so you can read the code
+or build it yourself (below).
+
+### Build it yourself
+
+From the repo root (needs Xcode, not just the Command Line Tools, and
+`brew install nlohmann-json`):
 
 ```sh
-swift run Shelfmark
-# or on a copy instead of Steam's own file:
+macos/make_app.sh        # dist/Shelfmark.app and dist/Shelfmark-x.y.z.zip
+swift run Shelfmark      # or run it straight from the source
+# on a copy instead of Steam's own file:
 swift run Shelfmark -appinfo /path/to/appinfo.vdf -overrides /path/to/overrides.json
 ```
+
+### Using it
 
 A table of your games (or only the ones you edited), with search. "Your games"
 are the ones whose page you've opened in Steam's library: Steam's files don't
@@ -97,8 +123,8 @@ the same saved-edits file as the CLI.
 2. **Rename**: `set-name` and `set-sortas`, both checked in Steam.
 3. **Saved edits**: `overrides.json`, `apply`, `list-overrides`, `remove`, checked in Steam.
 4. **CLI polish + Homebrew formula**: v0.1.0, `brew install metetolga/tap/steam-shelfmark`.
-5. **macOS app** ← in progress: the Shelfmark app runs (`swift run Shelfmark`);
-   next: an app bundle you can download.
+5. **macOS app**: Shelfmark, built by `macos/make_app.sh` (universal, ad-hoc
+   signed); CI uploads it as an artifact on every push.
 
 ## License
 

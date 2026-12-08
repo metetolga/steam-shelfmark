@@ -29,6 +29,7 @@ Version: the `VERSION` file (CMake reads it; `cli_test.sh` checks `--version` ma
 - `docs/manual-test-*.md`: manual tests against the real Steam (BG3, 1086940)
 - `tests/`: synthetic files only, built in code (`fixtures.hpp`; `makeMixedFile` / `make_fixture <out> 29 mixed` has typed apps); shared helpers in `check.hpp`; `cli_test.sh` runs the real binary on `make_fixture` output with HOME in a temp dir
 - `Package.swift` (repo root): target `ShelfmarkCxx` compiles our C++ sources for Swift; `macos/Sources/ShelfmarkKit` wraps `Session` in Swift types (`Library.swift`) and holds the app's logic (`LibraryModel.swift`, @MainActor @Observable: filter/search, write mode, apply at launch and when Steam quits); `macos/Sources/Shelfmark` is the SwiftUI app (views + `SteamWatcher` only, no logic worth testing); `macos/Tests/` (Swift Testing, embedded fixtures; model tests fake Steam with `steamCheck:`). Swift interop: `import CxxStdlib` for std::string/std::vector conversions.
+- App bundle: `macos/make_app.sh [out]` → `dist/Shelfmark.app` + `dist/Shelfmark-<VERSION>.zip` (universal arm64+x86_64, release build, Info.plist from `macos/Info.plist.in`, ad-hoc signed, zipped with ditto). Not notarized (no Developer ID): Gatekeeper rejects it until the user clicks Open Anyway (README). CI's Swift job builds it, checks archs/version/bundle id/signature, and uploads the zip as artifact `Shelfmark-app`. `dist/` is gitignored.
 - Running the app: `swift run Shelfmark`; `-appinfo <path> -overrides <path>` (UserDefaults argument domain) points it at a copy.
 
 ## Rules
@@ -92,4 +93,5 @@ Only list facts checked against a real `appinfo.vdf` (checked 2026-12-07, Steam 
 4. `brew install --build-from-source metetolga/tap/steam-shelfmark`, `brew test`,
    `brew audit --strict --online --formula metetolga/tap/steam-shelfmark`, `brew style`; then push the tap.
 The formula's test embeds a `make_fixture ... 29` file as hex; regenerate it if the fixture changes.
+App releases (when the user asks): run make_app.sh on the tagged commit (or take CI's artifact), attach `Shelfmark-x.y.z.zip` to a GitHub Release (`gh release create vx.y.z dist/Shelfmark-x.y.z.zip`).
 v0.1.0 released 2026-12-08 (tag on 4f5b1cc). v0.5.1 released 2026-12-08 (tag on 5267ab0; CLI only, the app has no download yet).

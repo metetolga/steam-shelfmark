@@ -56,3 +56,20 @@ jobs:
         run: swift build
       - name: Test
         run: swift test
+      # Shelfmark.app: universal, ad-hoc signed (see macos/make_app.sh).
+      - name: Build Shelfmark.app
+        run: macos/make_app.sh
+      - name: Check the bundle
+        run: |
+          set -e
+          test "$(lipo -archs dist/Shelfmark.app/Contents/MacOS/Shelfmark)" = "x86_64 arm64"
+          test "$(defaults read "$PWD/dist/Shelfmark.app/Contents/Info" CFBundleShortVersionString)" = "$(cat VERSION)"
+          test "$(defaults read "$PWD/dist/Shelfmark.app/Contents/Info" CFBundleIdentifier)" = "io.github.metetolga.steam-shelfmark"
+          codesign --verify --strict dist/Shelfmark.app
+          unzip -tq "dist/Shelfmark-$(cat VERSION).zip"
+      - name: Upload the app
+        uses: actions/upload-artifact@v7
+        with:
+          name: Shelfmark-app
+          path: dist/Shelfmark-*.zip
+          if-no-files-found: error
