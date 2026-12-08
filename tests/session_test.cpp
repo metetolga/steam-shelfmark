@@ -31,6 +31,7 @@ static_assert(noexcept(std::declval<Session&>().applyAll(WriteMode::Apply)));
 static_assert(noexcept(std::declval<Session&>().remove(1, RevertFields{}, WriteMode::Apply)));
 static_assert(noexcept(std::declval<const Session&>().listOverrides()));
 static_assert(noexcept(std::declval<const Session&>().games()));
+static_assert(noexcept(std::declval<const Session&>().games(std::declval<const OverridesListing&>())));
 static_assert(noexcept(std::declval<const Session&>().steamRunning()));
 static_assert(noexcept(std::declval<const Session&>().appinfoPath()));
 static_assert(noexcept(std::declval<const Session&>().overridesPath()));
@@ -389,6 +390,19 @@ void testGames() {
     if (g.isGame) games.push_back(g.appId);
   CHECK(games == (std::vector<std::uint32_t>{70, 220, 380}));
   CHECK(s.games().front().type == "Tool" && !s.games().front().isGame);
+
+  // Edit states, with and without a listing passed in.
+  Session w = Session::open({vdf, d.root / "o.json"});
+  CHECK(w.setField(220, Field::SortAs, "A", WriteMode::Apply).status.ok());
+  CHECK(w.setField(70, Field::Name, "B", WriteMode::SaveOnly).status.ok());
+  for (const auto& rows : {w.games(), w.games(w.listOverrides())}) {
+    CHECK(rows.size() == 4);
+    for (const auto& g : rows) {
+      CHECK(g.hasSavedEdit == (g.appId == 70 || g.appId == 220));
+      if (g.appId == 220) CHECK(g.editState == OverrideState::Active && g.sortas == "A");
+      if (g.appId == 70) CHECK(g.editState == OverrideState::Pending && g.name == "Half-Life");
+    }
+  }
 }
 
 void testWaitForSteamToQuit() {

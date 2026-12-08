@@ -2,7 +2,7 @@
 // The user's saved edits ("overrides"), stored as JSON:
 //
 //   {
-//     "version": 1,
+//     "version": 3,
 //     "apps": {
 //       "1086940": {
 //         "name": "Baldur's Gate 3 [x]",          // optional: what to set
@@ -12,13 +12,14 @@
 //           "sortas": null                         // null: Steam had no sortas
 //         },
 //         "pending": true,                         // optional: saved, not yet in appinfo.vdf
-//         "restore": ["sortas"]                    // optional: put these originals back on the next apply
-//       }
+//         "restore": ["sortas"],                   // optional: put these originals back on the next apply
+//         "replaces": {"name": "BG3"}              // optional, only while pending: our earlier
+//       }                                          // value, still in appinfo.vdf (not Valve's)
 //     }
 //   }
 //
-// Version 2 added "pending" and "restore"; version-1 files are read as is
-// and written back as version 2.
+// Version 2 added "pending" and "restore", version 3 "replaces". Older files
+// are read as is and written back as version 3.
 //
 // A missing "original" field means "not recorded yet" (e.g. an entry written by
 // hand); it is filled in from appinfo.vdf the next time the override is applied.

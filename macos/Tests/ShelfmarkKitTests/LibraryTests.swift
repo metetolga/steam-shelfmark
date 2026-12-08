@@ -66,7 +66,7 @@ func fixtureDir(hex: String = fixtureHex) throws -> URL {
   defer { try? FileManager.default.removeItem(at: dir) }
   let appinfo = dir.appendingPathComponent("appinfo.vdf").path
   let overrides = dir.appendingPathComponent("overrides.json").path
-  var library = try Library(appinfoPath: appinfo, overridesPath: overrides)
+  let library = try Library(appinfoPath: appinfo, overridesPath: overrides)
   try library.setName("HL2 (mine) ü", for: 220)
   #expect(library.games().first { $0.id == 220 }?.name == "HL2 (mine) ü")
   #expect(library.games().first { $0.id == 220 }?.hasSavedEdit == true)
@@ -78,7 +78,7 @@ func fixtureDir(hex: String = fixtureHex) throws -> URL {
   let dir = try fixtureDir()
   defer { try? FileManager.default.removeItem(at: dir) }
   #expect(throws: ShelfmarkError.self) { try Library(appinfoPath: dir.appendingPathComponent("nope.vdf").path) }
-  var library = try Library(appinfoPath: dir.appendingPathComponent("appinfo.vdf").path,
+  let library = try Library(appinfoPath: dir.appendingPathComponent("appinfo.vdf").path,
                             overridesPath: dir.appendingPathComponent("overrides.json").path)
   #expect(throws: ShelfmarkError.self) { try library.setName("x", for: 4242) }
 }
@@ -125,7 +125,7 @@ func game(_ library: Library, _ id: UInt32) -> Game? { library.games().first { $
 @Test func sortAsWithOriginals() throws {
   let f = try Fixture()
   defer { f.remove() }
-  var library = try f.library()
+  let library = try f.library()
   try library.setSortAs("ZZZ", for: 70)
   let g = try #require(game(library, 70))
   #expect(g.sortAs == "ZZZ")
@@ -142,7 +142,7 @@ func game(_ library: Library, _ id: UInt32) -> Game? { library.games().first { $
 @Test func saveOnlyThenApply() throws {
   let f = try Fixture()
   defer { f.remove() }
-  var library = try f.library()
+  let library = try f.library()
   try library.setName("Mine", for: 220, mode: .saveOnly)
   #expect(game(library, 220)?.name == "Half-Life 2")  // appinfo.vdf untouched
   #expect(game(library, 220)?.edit?.state == .pending)
@@ -160,7 +160,7 @@ func game(_ library: Library, _ id: UInt32) -> Game? { library.games().first { $
 @Test func restoresOriginals() throws {
   let f = try Fixture()
   defer { f.remove() }
-  var library = try f.library()
+  let library = try f.library()
   try library.setName("Mine", for: 70)
   try library.setSortAs("A", for: 70)
   try library.restore(70, name: false, sortAs: true)
@@ -174,7 +174,7 @@ func game(_ library: Library, _ id: UInt32) -> Game? { library.games().first { $
 @Test func queuedRestoreRunsOnApply() throws {
   let f = try Fixture()
   defer { f.remove() }
-  var library = try f.library()
+  let library = try f.library()
   try library.setName("Mine", for: 70)
   try library.restore(70, mode: .saveOnly)
   #expect(game(library, 70)?.name == "Mine")
@@ -187,7 +187,7 @@ func game(_ library: Library, _ id: UInt32) -> Game? { library.games().first { $
 @Test func seesSteamOverwritingAndReapplies() throws {
   let f = try Fixture()
   defer { f.remove() }
-  var library = try f.library()
+  let library = try f.library()
   try library.setName("Mine", for: 70)
   try f.steamRewrites()
   try library.reload()
@@ -200,7 +200,7 @@ func game(_ library: Library, _ id: UInt32) -> Game? { library.games().first { $
 @Test func mapsErrorCodes() throws {
   let f = try Fixture()
   defer { f.remove() }
-  var library = try f.library()
+  let library = try f.library()
   #expect(throws: ShelfmarkError.self) { try library.restore(70) }  // nothing saved
   do {
     try library.setSortAs("x", for: 4242)

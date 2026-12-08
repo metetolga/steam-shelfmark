@@ -82,7 +82,11 @@ std::span<const std::uint8_t> asBytes(const std::string& s) {
 int cmdVerify(const AppInfoFile& f) {
   std::vector<std::uint32_t> badText, badBinary;
   for (const auto& e : f.apps) {
-    if (sha1(asBytes(textVdfForHash(e.data))) != e.textHash) badText.push_back(e.appId);
+    try {
+      if (sha1(asBytes(textVdfForHash(e.data))) != e.textHash) badText.push_back(e.appId);
+    } catch (const std::runtime_error&) {  // a value type with no known text form
+      badText.push_back(e.appId);
+    }
     if (f.hasBinaryHash() && sha1(e.rawBlob) != e.binaryHash) badBinary.push_back(e.appId);
   }
   if (f.hasBinaryHash())

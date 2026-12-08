@@ -9,8 +9,9 @@
 #include <cstring>
 #include <chrono>
 #include <set>
-#include <thread>
 #include <stdexcept>
+#include <thread>
+#include <unordered_map>
 #include <utility>
 
 #include "shelfmark/io.hpp"
@@ -50,11 +51,16 @@ Result guarded(Body&& body) noexcept {
   return r;
 }
 
-std::optional<std::string> commonString(const AppInfoFile& f, std::uint32_t id, std::string_view key) {
-  const AppEntry* e = f.find(id);
-  const KvNode* n = e ? e->data.findPath({"appinfo", "common", key}) : nullptr;
+std::optional<std::string> commonString(const AppEntry& e, std::string_view key) {
+  const KvNode* n = e.data.findPath({"appinfo", "common", key});
   if (n && n->type == KvType::String) return n->value;
   return std::nullopt;
+}
+
+// Looks the app up (a linear search): fine for one app, not inside a loop over all of them.
+std::optional<std::string> commonString(const AppInfoFile& f, std::uint32_t id, std::string_view key) {
+  const AppEntry* e = f.find(id);
+  return e ? commonString(*e, key) : std::nullopt;
 }
 
 const char* key(Field f) { return f == Field::Name ? "name" : "sortas"; }
@@ -576,22 +582,25 @@ RemoveResult Session::remove(std::uint32_t appId, RevertFields fields, WriteMode
 }
 
 std::vector<GameRow> Session::games() const noexcept {
+  return games(listOverrides());  // a broken saved-edits file just means no edit states
+}
+
+std::vector<GameRow> Session::games(const OverridesListing& listing) const noexcept {
   try {
     std::vector<GameRow> rows;
     if (!status_.ok()) return rows;
+    std::unordered_map<std::uint32_t, OverrideState> edits;
+    for (const auto& o : listing.rows) edits.emplace(o.appId, o.state);
     rows.reserve(file_.apps.size());
     for (const auto& e : file_.apps) {
       GameRow g{.appId = e.appId,
-                .name = commonString(file_, e.appId, "name").value_or(""),
-                .sortas = commonString(file_, e.appId, "sortas"),
-                .type = commonString(file_, e.appId, "type").value_or("")};
+                .name = commonString(e, "name").value_or(""),
+                .sortas = commonString(e, "sortas"),
+                .type = commonString(e, "type").value_or("")};
       g.isGame = isGameType(g.type);
+      if (const auto it = edits.find(e.appId); it != edits.end()) g.hasSavedEdit = true, g.editState = it->second;
       rows.push_back(std::move(g));
     }
-    const auto listing = listOverrides();  // a broken saved-edits file just means no edit states
-    for (const auto& o : listing.rows)
-      for (auto& g : rows)
-        if (g.appId == o.appId) g.hasSavedEdit = true, g.editState = o.state;
     return rows;
   } catch (...) {
     return {};

@@ -322,9 +322,39 @@ void testRejectsGarbage() {
   CHECK(threw);
 }
 
+// Clear errors for what the parser and the text hash can't handle.
+void testKvLimits() {
+  // An unknown type is named in hex.
+  ByteWriter unknown;
+  unknown.put<std::uint8_t>(0x0c); unknown.cstring("x");
+  CHECK(throws([&] { parseKv(unknown.take(), nullptr); }, "unknown KeyValues type 0x0c"));
+
+  // Nesting: 64 objects deep is fine, 65 is refused (not a stack overflow).
+  auto nested = [](int depth) {
+    ByteWriter w;
+    for (int i = 0; i < depth; ++i) w.put<std::uint8_t>(0x00), w.cstring("o");
+    for (int i = 0; i <= depth; ++i) w.put<std::uint8_t>(0x08);
+    return w.take();
+  };
+  CHECK(!throws([&] { parseKv(nested(64), nullptr); }));
+  CHECK(throws([&] { parseKv(nested(65), nullptr); }, "nested more than 64 objects deep"));
+  CHECK(throws([&] { parseKv(nested(100000), nullptr); }, "nested more than 64"));
+
+  // A wide string parses and writes back, but has no text form for the hash.
+  ByteWriter wide;
+  wide.put<std::uint8_t>(0x05); wide.cstring("title"); wide.wideCstring(std::string("H\0i\0", 4));
+  wide.put<std::uint8_t>(0x08);
+  const auto bytes = wide.take();
+  const auto root = parseKv(bytes, nullptr);
+  CHECK(writeKv(root, false) == bytes);
+  CHECK(throws([&] { (void)textVdfForHash(root); },
+               "its key \"title\" holds a wide string value, which steam-shelfmark doesn't support"));
+}
+
 }  // namespace
 
 int main() {
+  testKvLimits();
   testSha1();
   for (int v : {27, 28, 29}) testVersion(v);
   testTextVdfForHash();

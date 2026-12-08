@@ -82,7 +82,7 @@ import Testing
 @MainActor @Test func appliesWaitingEditsAtLaunch() throws {
   let f = try Fixture()
   defer { f.remove() }
-  var library = try f.library()
+  let library = try f.library()
   try library.setName("Mine", for: 70, mode: .saveOnly)
 
   let steam = FakeSteam()

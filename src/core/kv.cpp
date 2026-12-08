@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "appinfo/kv.hpp"
 
+#include <cstdio>
 #include <cstring>
 #include <sstream>
 #include <stdexcept>
@@ -18,7 +19,12 @@ bool isTerminator(std::uint8_t t) {
          t == static_cast<std::uint8_t>(KvType::EndAlt);
 }
 
-void parseChildren(ByteReader& r, KvNode& parent, const std::vector<std::string>* table) {
+// Real entries nest about 6 objects deep; a corrupt or crafted file could nest
+// deep enough to overflow the stack, so parsing stops with an error instead.
+constexpr int kMaxDepth = 64;
+
+void parseChildren(ByteReader& r, KvNode& parent, const std::vector<std::string>* table, int depth) {
+  if (depth > kMaxDepth) r.fail("KeyValues nested more than " + std::to_string(kMaxDepth) + " objects deep");
   while (true) {
     const auto t = r.read<std::uint8_t>();
     if (isTerminator(t)) {
@@ -40,7 +46,7 @@ void parseChildren(ByteReader& r, KvNode& parent, const std::vector<std::string>
 
     switch (node.type) {
       case KvType::Object:
-        parseChildren(r, node, table);
+        parseChildren(r, node, table, depth + 1);
         break;
       case KvType::String:
         node.value = r.cstring();
@@ -63,7 +69,9 @@ void parseChildren(ByteReader& r, KvNode& parent, const std::vector<std::string>
         break;
       }
       default:
-        r.fail("unknown KeyValues type 0x" + std::to_string(t));
+        char hex[8];
+        std::snprintf(hex, sizeof hex, "0x%02x", t);
+        r.fail(std::string("unknown KeyValues type ") + hex);
     }
     parent.children.push_back(std::move(node));
   }
@@ -74,7 +82,8 @@ void writeChildren(ByteWriter& w, const KvNode& parent, bool indexedKeys) {
     w.put(static_cast<std::uint8_t>(node.type));
 
     if (indexedKeys) {
-      // Adding brand-new keys would mean extending the string table; not needed for renaming.
+      // A key added in memory gets its index from AppInfoFile::internKey
+      // (which appends to the string table) before the entry is written.
       if (!node.keyIndex) throw std::logic_error("key '" + node.key + "' has no string-table index");
       w.put(*node.keyIndex);
     } else {
@@ -160,19 +169,31 @@ T loadRaw(const std::string& bytes) {
   return v;
 }
 
-// Leaf value as text. Only String and Int32 are confirmed against real hashes;
-// the others are a best guess (see CLAUDE.md).
+const char* typeName(KvType t) {
+  switch (t) {
+    case KvType::Pointer: return "pointer";
+    case KvType::WideString: return "wide string";
+    case KvType::Color: return "color";
+    default: return "unknown";
+  }
+}
+
+// Leaf value as text. String and Int32 are confirmed against real hashes;
+// 64-bit integers are plain decimal too. Float is a guess ("%f", as
+// std::to_string prints it): no real file has one, but the test files do, and
+// Steam doesn't appear to check the text hash (see CLAUDE.md). Wide strings,
+// pointers and colors have no text form we could defend, so they're refused
+// with a clear message instead of a guessed hash.
 std::string leafText(const KvNode& n) {
   switch (n.type) {
     case KvType::String: return n.value;
-    case KvType::Int32:
-    case KvType::Pointer:
-    case KvType::Color: return std::to_string(loadRaw<std::uint32_t>(n.value));
+    case KvType::Int32: return std::to_string(loadRaw<std::uint32_t>(n.value));
     case KvType::Float32: return std::to_string(loadRaw<float>(n.value));
     case KvType::UInt64: return std::to_string(loadRaw<std::uint64_t>(n.value));
     case KvType::Int64: return std::to_string(loadRaw<std::int64_t>(n.value));
-    default: throw std::logic_error("no text form for KeyValues type " +
-                                    std::to_string(static_cast<int>(n.type)));
+    default:
+      throw std::runtime_error("can't compute this app's text hash: its key \"" + n.key + "\" holds a " +
+                               typeName(n.type) + " value, which steam-shelfmark doesn't support");
   }
 }
 
@@ -226,7 +247,7 @@ const KvNode* KvNode::findPath(std::initializer_list<std::string_view> path) con
 KvNode parseKv(std::span<const std::uint8_t> blob, const std::vector<std::string>* stringTable) {
   ByteReader r(blob);
   KvNode root;
-  parseChildren(r, root, stringTable);
+  parseChildren(r, root, stringTable, 0);
   if (!r.atEnd()) r.fail("trailing bytes after KeyValues root");
   return root;
 }

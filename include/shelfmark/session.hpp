@@ -222,6 +222,9 @@ class Session {
 
   OverridesListing listOverrides() const noexcept;
   std::vector<GameRow> games() const noexcept;
+  // The same with a listing the caller already has (listOverrides() reads the
+  // saved edits and does a dry-run apply; the app needs both, so it calls it once).
+  std::vector<GameRow> games(const OverridesListing& listing) const noexcept;
 
   // For the CLI's read-only commands. Valid only if status().ok().
   const appinfo::AppInfoFile& file() const { return file_; }

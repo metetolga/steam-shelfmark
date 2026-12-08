@@ -167,29 +167,28 @@ public final class LibraryModel {
   }
 
   /// Write straight into appinfo.vdf, or save as pending while Steam runs.
-  private func write(_ operation: (inout Library, WriteMode) throws -> Void) {
-    guard var library else { return }
+  private func write(_ operation: (Library, WriteMode) throws -> Void) {
+    guard let library else { return }
     updateSteam()
     var mode: WriteMode = steamRunning ? .saveOnly : .apply
     do {
       do {
-        try operation(&library, mode)
+        try operation(library, mode)
       } catch ShelfmarkError.steamRunning {
         // Steam started since we last looked.
         steamRunning = true
         mode = .saveOnly
-        try operation(&library, mode)
+        try operation(library, mode)
       }
       notice = mode == .saveOnly ? .info("Saved. Steam is running, so this goes into your library when Steam quits.") : nil
     } catch {
       notice = .error(LibraryModel.describe(error))
     }
-    self.library = library
     refreshGames()
   }
 
   private func applyWaiting(reportNothing: Bool = false) {
-    guard var library else { return }
+    guard let library else { return }
     do {
       let summary = try library.applyAll()
       if !summary.failures.isEmpty {
@@ -206,7 +205,6 @@ public final class LibraryModel {
     } catch {
       notice = .error(LibraryModel.describe(error))
     }
-    self.library = library
     refreshGames()
   }
 

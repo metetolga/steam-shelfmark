@@ -116,7 +116,9 @@ public struct ApplySummary: Equatable, Sendable {
   public let wroteAppinfo: Bool
 }
 
-public struct Library {
+/// A class, not a struct: the session holds the whole parsed file, which a
+/// struct would copy on every write.
+public final class Library {
   private var session: shelfmark.Session
 
   /// Opens Steam's appinfo.vdf (or `appinfoPath`) and the saved edits (or `overridesPath`).
@@ -137,6 +139,8 @@ public struct Library {
   /// Every app in appinfo.vdf, in file order, with its saved edit if any.
   public func games() -> [Game] {
     var edits: [UInt32: SavedEdit] = [:]
+    // One listing for both the edits and the rows (it reads the saved edits
+    // and does a dry-run apply).
     let listing = session.listOverrides()
     for row in listing.rows {
       let saved = row.saved
@@ -148,29 +152,29 @@ public struct Library {
         originalSortAs: Library.original(saved.originalSortas),
         restoreName: saved.restoreName, restoreSortAs: saved.restoreSortas)
     }
-    return session.games().map { row in
+    return session.games(listing).map { row in
       Game(id: row.appId, name: String(row.name), sortAs: Optional(fromCxx: row.sortas).map(String.init),
            type: String(row.type), isGame: row.isGame, edit: edits[row.appId])
     }
   }
 
   /// Re-read appinfo.vdf if it changed on disk (Steam quit or updated it).
-  public mutating func reload() throws {
+  public func reload() throws {
     try Library.check(session.reload())
   }
 
-  public mutating func setName(_ name: String, for appId: UInt32, mode: WriteMode = .apply) throws {
+  public func setName(_ name: String, for appId: UInt32, mode: WriteMode = .apply) throws {
     try Library.check(session.setField(appId, .Name, std.string(name), mode.cxx).status)
   }
 
-  public mutating func setSortAs(_ sortAs: String, for appId: UInt32, mode: WriteMode = .apply) throws {
+  public func setSortAs(_ sortAs: String, for appId: UInt32, mode: WriteMode = .apply) throws {
     try Library.check(session.setField(appId, .SortAs, std.string(sortAs), mode.cxx).status)
   }
 
   /// Drop the saved edit of these fields and put Steam's originals back where
   /// appinfo.vdf still has our value. With `.saveOnly`, restoring is queued
   /// for the next apply.
-  public mutating func restore(_ appId: UInt32, name: Bool = true, sortAs: Bool = true,
+  public func restore(_ appId: UInt32, name: Bool = true, sortAs: Bool = true,
                                mode: WriteMode = .apply) throws {
     var fields = shelfmark.RevertFields()
     fields.name = name
@@ -180,7 +184,7 @@ public struct Library {
 
   /// Write every saved edit (and queued restore) into appinfo.vdf.
   @discardableResult
-  public mutating func applyAll() throws -> ApplySummary {
+  public func applyAll() throws -> ApplySummary {
     let r = session.applyAll(.Apply)
     try Library.check(r.status)
     let failures = r.apps.filter { $0.status == .Failed }.map { "\($0.appId): \(String($0.error))" }

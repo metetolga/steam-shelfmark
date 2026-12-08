@@ -65,6 +65,9 @@ std::string kvToText(const KvNode& root);
 //   <tabs>"key"\n<tabs>{\n ... <tabs>}\n   objects
 // Backslashes in keys and values are doubled; quotes are not escaped.
 // Int32 values are printed as unsigned decimal.
+// Floats are printed as "%f" (a guess; no real file has one). Throws
+// std::runtime_error for wide-string, pointer and color values, which have
+// no known text form.
 std::string textVdfForHash(const KvNode& root);
 
 }  // namespace appinfo
