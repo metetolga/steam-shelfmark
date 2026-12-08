@@ -86,6 +86,11 @@ Write every saved edit into
 including pending ones, and carry out queued restores.
 Apps that already have them are left alone; apps not in the file are reported
 and their edits kept.
+With
+.Fl -when-steam-quits ,
+it first waits until Steam has quit and finished writing
+.Pa appinfo.vdf :
+start it, then quit Steam.
 Exits 1 if an app could not be edited.
 .It Cm list-overrides
 Show each saved edit, the original it replaced, and whether
@@ -175,6 +180,10 @@ and
 only save the edit, as pending, without touching
 .Pa appinfo.vdf ;
 allowed while Steam is running.
+.It Fl -when-steam-quits
+For
+.Cm apply :
+wait until Steam has quit, then apply.
 .It Fl -name , Fl -sortas
 For
 .Cm remove :

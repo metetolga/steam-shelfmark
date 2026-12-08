@@ -198,6 +198,12 @@ class Session {
   // process wrote it). Every write operation does this itself, under the lock.
   Status reload() noexcept;
 
+  // Wait until Steam has quit, then until appinfo.vdf has stopped changing
+  // (same size and modification time for `quietMs`): Steam writes the file as
+  // it quits. Returns false if `timeoutMs` passed first (negative: no limit).
+  // For a file that isn't Steam's own, only the second part applies.
+  bool waitForSteamToQuit(int timeoutMs, int quietMs = 1000) const noexcept;
+
   // Is `paths().appinfo` Steam's own file, and is Steam running?
   bool isSteamsOwnFile() const noexcept;
   bool steamRunning() const noexcept;  // only true for Steam's own file

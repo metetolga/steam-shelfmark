@@ -15,6 +15,8 @@
 namespace shelfmark {
 
 // True if the Steam client (process `steam_osx` on macOS) is running.
+// For tests only, the environment variable SHELFMARK_STEAM_PROCESS_NAME
+// names a different process to treat as Steam.
 // Throws on platforms where this can't be checked.
 bool isSteamRunning();
 

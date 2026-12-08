@@ -4,8 +4,10 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <thread>
 
 #include "check.hpp"
 #include "fixtures.hpp"
@@ -325,6 +327,41 @@ void testGames() {
   CHECK(s.games().front().type == "Tool" && !s.games().front().isGame);
 }
 
+void testWaitForSteamToQuit() {
+  using Clock = std::chrono::steady_clock;
+  using namespace std::chrono_literals;
+  Dir d;
+  const Paths p = d.paths();
+  const Session s = Session::open(p);
+  auto ms = [](Clock::duration t) { return std::chrono::duration_cast<std::chrono::milliseconds>(t).count(); };
+
+  // Not Steam's file and nothing writing it: returns after the quiet time.
+  auto start = Clock::now();
+  CHECK(s.waitForSteamToQuit(3000, 200));
+  CHECK(ms(Clock::now() - start) >= 200 && ms(Clock::now() - start) < 2000);
+
+  // Something keeps writing the file for 600 ms: it waits until that stops.
+  auto writeFor = [&](std::chrono::milliseconds total) {
+    return std::thread([=] {
+      const auto end = Clock::now() + total;
+      for (int i = 0; Clock::now() < end; ++i) {
+        std::ofstream(p.appinfo, std::ios::app) << char(i);
+        std::this_thread::sleep_for(50ms);
+      }
+    });
+  };
+  auto writer = writeFor(600ms);
+  start = Clock::now();
+  CHECK(s.waitForSteamToQuit(5000, 300));
+  CHECK(ms(Clock::now() - start) >= 800);
+  writer.join();
+
+  // ...and gives up when the timeout comes first.
+  writer = writeFor(1500ms);
+  CHECK(!s.waitForSteamToQuit(500, 300));
+  writer.join();
+}
+
 void testBackupPolicy() {
   Dir d;
   CHECK(backupDirFor(d.root / "appinfo.vdf") == d.root);  // not Steam's file: next to it
@@ -346,6 +383,7 @@ int main() {
   testStaleSession();
   testSaveOnly();
   testGames();
+  testWaitForSteamToQuit();
   testBackupPolicy();
   return testResult();
 }

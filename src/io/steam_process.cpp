@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include <cstdlib>
 #include <stdexcept>
 #include <string_view>
 #include <vector>
@@ -11,6 +12,16 @@
 #endif
 
 namespace shelfmark {
+namespace {
+
+// Testing hook: SHELFMARK_STEAM_PROCESS_NAME replaces "steam_osx", so tests can
+// play Steam with a process of their own. Not for normal use.
+std::string_view steamProcessName() {
+  const char* name = std::getenv("SHELFMARK_STEAM_PROCESS_NAME");
+  return name && *name ? name : "steam_osx";
+}
+
+}  // namespace
 
 bool isSteamRunning() {
 #if defined(__APPLE__)
@@ -24,7 +35,7 @@ bool isSteamRunning() {
   for (int i = 0; i < n; ++i) {
     char name[2 * MAXCOMLEN + 1] = {};
     if (proc_name(pids[static_cast<std::size_t>(i)], name, sizeof name) > 0 &&
-        std::string_view(name) == "steam_osx")
+        std::string_view(name) == steamProcessName())
       return true;
   }
   return false;

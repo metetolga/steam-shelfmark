@@ -7,7 +7,9 @@
 #include <cctype>
 #include <cerrno>
 #include <cstring>
+#include <chrono>
 #include <set>
+#include <thread>
 #include <stdexcept>
 #include <utility>
 
@@ -206,6 +208,36 @@ fs::path backupDirFor(const fs::path& appinfo) noexcept {
 }
 
 bool Session::isSteamsOwnFile() const noexcept { return isSteamsAppinfo(paths_.appinfo); }
+
+bool Session::waitForSteamToQuit(int timeoutMs, int quietMs) const noexcept {
+  using Clock = std::chrono::steady_clock;
+  const auto start = Clock::now();
+  auto timedOut = [&] { return timeoutMs >= 0 && Clock::now() - start >= std::chrono::milliseconds(timeoutMs); };
+  constexpr auto kPoll = std::chrono::milliseconds(100);
+  try {
+    while (steamRunning()) {
+      if (timedOut()) return false;
+      std::this_thread::sleep_for(kPoll);
+    }
+    // Steam's process is gone; make sure nothing is still writing the file.
+    auto snapshot = [&] {
+      std::error_code ec;
+      const auto size = fs::file_size(paths_.appinfo, ec);
+      const auto time = fs::last_write_time(paths_.appinfo, ec);
+      return std::pair{ec ? std::uintmax_t(-1) : size, ec ? fs::file_time_type{} : time};
+    };
+    auto last = snapshot();
+    auto quietSince = Clock::now();
+    while (Clock::now() - quietSince < std::chrono::milliseconds(quietMs)) {
+      if (timedOut()) return false;
+      std::this_thread::sleep_for(kPoll);
+      if (const auto now = snapshot(); now != last) last = now, quietSince = Clock::now();
+    }
+    return true;
+  } catch (...) {
+    return false;
+  }
+}
 
 bool Session::steamRunning() const noexcept {
   try {

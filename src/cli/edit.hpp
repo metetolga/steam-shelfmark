@@ -18,6 +18,7 @@ struct Context {
   shelfmark::Session& session;
   bool dryRun = false;
   bool saveOnly = false;  // --save-only: save as pending, don't touch appinfo.vdf
+  bool whenSteamQuits = false;  // apply --when-steam-quits
 
   shelfmark::WriteMode mode() const {
     return dryRun ? shelfmark::WriteMode::DryRun : saveOnly ? shelfmark::WriteMode::SaveOnly : shelfmark::WriteMode::Apply;

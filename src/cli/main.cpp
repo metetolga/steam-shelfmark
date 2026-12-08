@@ -135,7 +135,7 @@ int cmdRoundtrip(const std::vector<std::uint8_t>& original, const AppInfoFile& f
 
 struct Args {
   std::vector<std::string> pos;  // positional arguments after the command name
-  bool dryRun = false, saveOnly = false, name = false, sortas = false, games = false;
+  bool dryRun = false, saveOnly = false, name = false, sortas = false, games = false, whenSteamQuits = false;
   std::optional<fs::path> out;
   fs::path appinfoPath = defaultAppInfoPath();
   bool appinfoGiven = false;  // -f was used
@@ -151,7 +151,7 @@ struct Invocation {
 };
 
 enum class Section { Rename, Inspect, Diagnostics };
-enum Option : unsigned { kDryRun = 1, kFields = 2, kOut = 4, kSaveOnly = 8, kGames = 16 };
+enum Option : unsigned { kDryRun = 1, kFields = 2, kOut = 4, kSaveOnly = 8, kGames = 16, kWhenQuits = 32 };
 
 struct Command {
   std::string_view name;
@@ -189,11 +189,13 @@ const Command kCommands[] = {
      "still shows its name. \"ZZZ ...\" moves it to the end of the list.\n"
      "--save-only works as for set-name.",
      [](const Invocation& in) { return cli::cmdSet(in.ctx, appIdArg(in), shelfmark::Field::SortAs, in.args.pos[1]); }},
-    {"apply", "", 0, 0, kDryRun, Section::Rename,
+    {"apply", "", 0, 0, kDryRun | kWhenQuits, Section::Rename,
      "re-apply every saved edit (after Steam overwrote them)",
      "Writes every saved edit into appinfo.vdf in one go. Steam replaces an app's\n"
      "data when Valve updates it; run this after that happens. Apps already\n"
-     "edited are left alone. Exits 1 if any app could not be edited.",
+     "edited are left alone. Exits 1 if any app could not be edited.\n"
+     "--when-steam-quits waits until Steam has quit (and finished writing\n"
+     "appinfo.vdf), then applies: start it, then quit Steam.",
      [](const Invocation& in) { return cli::cmdApply(in.ctx); }},
     {"list-overrides", "", 0, 0, 0, Section::Rename,
      "saved edits and whether appinfo.vdf has them now",
@@ -269,6 +271,7 @@ std::string synopsis(const Command& c) {
   if (c.options & kFields) s += " [--name|--sortas]";
   if (c.options & kOut) s += " [--out <file>]";
   if (c.options & kGames) s += " [--games]";
+  if (c.options & kWhenQuits) s += " [--when-steam-quits]";
   if (c.options & kSaveOnly) s += " [--save-only]";
   if (c.options & kDryRun) s += " [--dry-run]";
   return s;
@@ -319,6 +322,7 @@ void printHelp(std::ostream& out) {
          "  --save-only                save the edit as pending; apply it later (Steam running)\n"
          "  --name, --sortas           remove: only this field\n"
          "  --games                    list: only games and demos\n"
+         "  --when-steam-quits         apply: wait until Steam has quit, then apply\n"
          "  -f, --file <path>          appinfo.vdf to use\n"
          "  --overrides <path>         saved-edits file to use\n"
          "  -h, --help                 help (also: help <command>)\n"
@@ -353,6 +357,8 @@ void checkArgs(const Command& c, const Args& args) {
   reject(args.name || args.sortas, kFields, args.name ? "--name" : "--sortas");
   reject(args.out.has_value(), kOut, "--out");
   reject(args.games, kGames, "--games");
+  reject(args.whenSteamQuits, kWhenQuits, "--when-steam-quits");
+  if (args.whenSteamQuits && args.dryRun) throw UsageError("give --when-steam-quits or --dry-run, not both");
   if (args.name && args.sortas) throw UsageError("give --name or --sortas, not both (no flag means both)");
 }
 
@@ -382,6 +388,7 @@ int run(std::span<char*> argv) {
     else if (a == "--dry-run") args.dryRun = true;
     else if (a == "--save-only") args.saveOnly = true;
     else if (a == "--games") args.games = true;
+    else if (a == "--when-steam-quits") args.whenSteamQuits = true;
     else if (a == "--name") args.name = true;
     else if (a == "--sortas") args.sortas = true;
     else if (a == "-h" || a == "--help") help = true;
@@ -435,7 +442,8 @@ int run(std::span<char*> argv) {
   if (args.overridesPath) paths.overrides = *args.overridesPath;
   shelfmark::Session session = shelfmark::Session::open(paths);
   if (!session.status().ok()) cli::fail(session.status(), args.appinfoGiven);
-  cli::Context ctx{.session = session, .dryRun = args.dryRun, .saveOnly = args.saveOnly};
+  cli::Context ctx{.session = session, .dryRun = args.dryRun, .saveOnly = args.saveOnly,
+                   .whenSteamQuits = args.whenSteamQuits};
   return c->run({.command = c->name, .args = args, .bytes = session.bytes(), .file = session.file(), .ctx = ctx});
 }
 

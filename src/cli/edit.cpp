@@ -144,6 +144,15 @@ int cmdSet(Context& ctx, std::uint32_t appId, Field field, const std::string& va
 
 int cmdApply(Context& ctx) {
   Session& s = ctx.session;
+  if (ctx.whenSteamQuits) {
+    if (s.steamRunning()) {
+      std::cout << "Steam is running; waiting for it to quit (Ctrl-C to stop)..." << std::endl;
+      s.waitForSteamToQuit(-1);
+      std::cout << "Steam has quit." << std::endl;
+    } else {
+      s.waitForSteamToQuit(-1);  // in case Steam is just finishing writing appinfo.vdf
+    }
+  }
   const std::size_t tableBefore = s.file().stringTable.size();
   const auto r = s.applyAll(ctx.dryRun ? WriteMode::DryRun : WriteMode::Apply);
   if (r.noSavedEdits) {

@@ -113,6 +113,10 @@ add_test(NAME session_tests COMMAND session_tests)
 add_executable(make_fixture tests/make_fixture.cpp)
 target_link_libraries(make_fixture PRIVATE appinfo)
 target_include_directories(make_fixture PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/core)
+add_executable(fake_process tests/fake_process.cpp)
 add_test(NAME cli_tests
   COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_test.sh $<TARGET_FILE:steam-shelfmark> $<TARGET_FILE:make_fixture>
-          ${CMAKE_CURRENT_SOURCE_DIR}/man/steam-shelfmark.1 ${CMAKE_CURRENT_SOURCE_DIR}/VERSION)
+          ${CMAKE_CURRENT_SOURCE_DIR}/man/steam-shelfmark.1 ${CMAKE_CURRENT_SOURCE_DIR}/VERSION
+          $<TARGET_FILE:fake_process>)
+# A hang (e.g. apply --when-steam-quits never seeing "Steam" quit) fails instead of blocking.
+set_tests_properties(cli_tests PROPERTIES TIMEOUT 300)

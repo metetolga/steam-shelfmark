@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
 # End-to-end test of the steam-shelfmark CLI on generated files.
-# usage: cli_test.sh <steam-shelfmark binary> <make_fixture binary> [man page] [VERSION file]
+# usage: cli_test.sh <steam-shelfmark binary> <make_fixture binary> [man page] [VERSION file] [fake_process binary]
 # HOME points into a temp dir, so even default paths can't reach a real Steam
 # folder or the user's saved edits.
 set -eu
@@ -10,8 +10,10 @@ BIN=$1
 FIXTURE=$2
 MANPAGE=${3:-}
 VERSION_FILE=${4:-}
+FAKE_PROCESS=${5:-}
 T=$(mktemp -d "${TMPDIR:-/tmp}/cli_test.XXXXXX")
-trap 'rm -rf "$T"' EXIT
+steam_pid=
+trap '[ -n "$steam_pid" ] && kill "$steam_pid" 2>/dev/null; rm -rf "$T"' EXIT
 export HOME="$T/home"
 mkdir -p "$HOME"
 
@@ -186,6 +188,8 @@ check "both field flags" usage "not both" remove 70 --name --sortas
 check "dry-run and save-only together rejected" usage "give --dry-run or --save-only, not both" set-name 70 x --save-only --dry-run
 check "save-only only for set/remove" usage "apply doesn't take --save-only" apply --save-only
 check "--games only for list" usage "info doesn't take --games" info --games
+check "--when-steam-quits only for apply" usage "list doesn't take --when-steam-quits" list --when-steam-quits
+check "--when-steam-quits not with --dry-run" usage "not both" apply --when-steam-quits --dry-run
 check "missing option value" usage "-f needs a path" info -f
 check "runtime error exits 1" test "$(code "$BIN" -f "$VDF" --overrides "$OV" name 4242)" -eq 1
 "$FIXTURE" "$VDF" 29
@@ -218,6 +222,57 @@ check "unknown app says how to find ids" err 1 "find app ids with: steam-shelfma
 for cmd in $("$BIN" --help | sed -n 's/^  \([a-z][a-z-]*\) .*/\1/p'); do
   check "help $cmd" test "$(code "$BIN" help "$cmd")" -eq 0
 done
+
+# A fake Steam: a process of our own, named in SHELFMARK_STEAM_PROCESS_NAME,
+# and the fixture at Steam's default path under the test HOME.
+if [ -n "$FAKE_PROCESS" ]; then
+  steam_dir="$HOME/Library/Application Support/Steam/appcache"
+  mkdir -p "$steam_dir"
+  "$FIXTURE" "$steam_dir/appinfo.vdf" 29
+  rm -f "$OV"
+  fake_name="fsteam$$"
+  cp "$FAKE_PROCESS" "$T/$fake_name"
+  export SHELFMARK_STEAM_PROCESS_NAME="$fake_name"
+  "$T/$fake_name" 120 &
+  steam_pid=$!
+  def() { "$BIN" --overrides "$OV" "$@"; }  # Steam's own (fake) appinfo.vdf
+
+  out=$(def set-name 70 "HL (later)" 2>&1) && echo "FAIL: write allowed while Steam runs"
+  check "refused while Steam runs" has "$out" "Steam is running"
+  check "refusal suggests --save-only" has "$out" "add --save-only"
+  check "refused write left the file alone" test "$(def name 70)" = "Half-Life"
+  check "save-only allowed while Steam runs" def set-name 70 "HL (later)" --save-only
+  check "list notes Steam is running" has "$(def list-overrides 2>&1 >/dev/null)" "Steam is running"
+
+  def apply --when-steam-quits > "$T/wait.log" 2>&1 &
+  apply_pid=$!
+  sleep 1.5
+  check "apply waits while Steam runs" kill -0 "$apply_pid"
+  check "apply says it waits" grep -F -q "waiting for it to quit" "$T/wait.log"
+  check "nothing applied yet" test "$(def name 70)" = "Half-Life"
+
+  kill "$steam_pid"
+  wait "$steam_pid" 2>/dev/null || true  # (it was killed; that's the point)
+  steam_pid=
+  i=0
+  while kill -0 "$apply_pid" 2>/dev/null && [ $i -lt 150 ]; do sleep 0.1; i=$((i + 1)); done
+  apply_status=0
+  wait "$apply_pid" || apply_status=$?
+  check "apply finished after Steam quit" test "$apply_status" -eq 0
+  check "apply noticed the quit" grep -F -q "Steam has quit." "$T/wait.log"
+  check "edit applied after Steam quit" test "$(def name 70)" = "HL (later)"
+  check "no longer pending" sh -c "! grep -F -q '\"pending\"' '$OV'"
+  check "Steam's file backed up into our folder" \
+    test -n "$(ls "$HOME/Library/Application Support/steam-shelfmark/backups" 2>/dev/null)"
+
+  # Steam not running: applies right away.
+  def set-name 70 "HL again" --save-only >/dev/null
+  out=$(def apply --when-steam-quits)
+  check "no wait when Steam isn't running" sh -c "! printf '%s' \"\$1\" | grep -F -q waiting" _ "$out"
+  check "applied right away" test "$(def name 70)" = "HL again"
+  unset SHELFMARK_STEAM_PROCESS_NAME
+  rm -rf "$HOME/Library/Application Support/Steam"
+fi
 
 # The man page documents every command and is well-formed.
 if [ -n "$MANPAGE" ]; then
