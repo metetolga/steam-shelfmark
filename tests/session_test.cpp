@@ -32,6 +32,8 @@ static_assert(noexcept(std::declval<Session&>().remove(1, RevertFields{}, WriteM
 static_assert(noexcept(std::declval<const Session&>().listOverrides()));
 static_assert(noexcept(std::declval<const Session&>().games()));
 static_assert(noexcept(std::declval<const Session&>().steamRunning()));
+static_assert(noexcept(std::declval<const Session&>().appinfoPath()));
+static_assert(noexcept(std::declval<const Session&>().overridesPath()));
 
 struct Dir {
   fs::path root;

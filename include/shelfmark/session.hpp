@@ -193,6 +193,9 @@ class Session {
   // By value: Swift doesn't import methods that return references into the object.
   Status status() const { return status_; }
   const Paths& paths() const { return paths_; }
+  // The same as strings, for Swift (paths() returns a reference).
+  std::string appinfoPath() const noexcept;
+  std::string overridesPath() const noexcept;
 
   // Re-read appinfo.vdf if it changed on disk (Steam quit, or another
   // process wrote it). Every write operation does this itself, under the lock.

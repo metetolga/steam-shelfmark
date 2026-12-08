@@ -207,6 +207,22 @@ fs::path backupDirFor(const fs::path& appinfo) noexcept {
   return dir.empty() ? fs::path(".") : dir;
 }
 
+std::string Session::appinfoPath() const noexcept {
+  try {
+    return paths_.appinfo.string();
+  } catch (...) {
+    return {};
+  }
+}
+
+std::string Session::overridesPath() const noexcept {
+  try {
+    return paths_.overrides.string();
+  } catch (...) {
+    return {};
+  }
+}
+
 bool Session::isSteamsOwnFile() const noexcept { return isSteamsAppinfo(paths_.appinfo); }
 
 bool Session::waitForSteamToQuit(int timeoutMs, int quietMs) const noexcept {

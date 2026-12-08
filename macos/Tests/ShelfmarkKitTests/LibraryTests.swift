@@ -91,3 +91,131 @@ func fixtureDir(hex: String = fixtureHex) throws -> URL {
   #expect(library.games().filter(\.isGame).map(\.id) == [70, 220, 380])
   #expect(library.games().first?.type == "Tool")
 }
+
+/// A fixture dir with paths, and a library over it.
+struct Fixture {
+  let dir: URL
+  var appinfo: String { dir.appendingPathComponent("appinfo.vdf").path }
+  var overrides: String { dir.appendingPathComponent("overrides.json").path }
+  init(hex: String = fixtureHex) throws { dir = try fixtureDir(hex: hex) }
+  func library() throws -> Library { try Library(appinfoPath: appinfo, overridesPath: overrides) }
+  func remove() { try? FileManager.default.removeItem(at: dir) }
+  /// Put the original fixture back, as a Steam update would.
+  func steamRewrites(hex: String = fixtureHex) throws {
+    let other = try fixtureDir(hex: hex)
+    defer { try? FileManager.default.removeItem(at: other) }
+    try FileManager.default.removeItem(atPath: appinfo)
+    try FileManager.default.copyItem(at: other.appendingPathComponent("appinfo.vdf"), to: URL(fileURLWithPath: appinfo))
+  }
+}
+
+func game(_ library: Library, _ id: UInt32) -> Game? { library.games().first { $0.id == id } }
+
+@Test func reportsPathsAndSteam() throws {
+  let f = try Fixture()
+  defer { f.remove() }
+  let library = try f.library()
+  #expect(library.appinfoPath == f.appinfo)
+  #expect(library.overridesPath == f.overrides)
+  // A copy is never Steam's file, so Steam "running" never applies to it.
+  #expect(!library.isSteamsOwnFile)
+  #expect(!library.steamRunning)
+}
+
+@Test func sortAsWithOriginals() throws {
+  let f = try Fixture()
+  defer { f.remove() }
+  var library = try f.library()
+  try library.setSortAs("ZZZ", for: 70)
+  let g = try #require(game(library, 70))
+  #expect(g.sortAs == "ZZZ")
+  #expect(g.name == "Half-Life")
+  let edit = try #require(g.edit)
+  #expect(edit.state == .active)
+  #expect(edit.sortAs == "ZZZ")
+  #expect(edit.name == nil)
+  #expect(edit.originalSortAs == .some(nil))  // recorded: there was none
+  #expect(edit.originalName == nil)           // not recorded: never edited
+  #expect(game(library, 220)?.edit == nil)
+}
+
+@Test func saveOnlyThenApply() throws {
+  let f = try Fixture()
+  defer { f.remove() }
+  var library = try f.library()
+  try library.setName("Mine", for: 220, mode: .saveOnly)
+  #expect(game(library, 220)?.name == "Half-Life 2")  // appinfo.vdf untouched
+  #expect(game(library, 220)?.edit?.state == .pending)
+  #expect(game(library, 220)?.edit?.state.needsApply == true)
+  let summary = try library.applyAll()
+  #expect(summary.applied == 1)
+  #expect(summary.failed == 0)
+  #expect(summary.wroteAppinfo)
+  #expect(game(library, 220)?.name == "Mine")
+  #expect(game(library, 220)?.edit?.state == .active)
+  #expect(game(library, 220)?.edit?.state.needsApply == false)
+  #expect(try library.applyAll().alreadyApplied == 1)
+}
+
+@Test func restoresOriginals() throws {
+  let f = try Fixture()
+  defer { f.remove() }
+  var library = try f.library()
+  try library.setName("Mine", for: 70)
+  try library.setSortAs("A", for: 70)
+  try library.restore(70, name: false, sortAs: true)
+  #expect(game(library, 70)?.sortAs == nil)
+  #expect(game(library, 70)?.name == "Mine")
+  try library.restore(70)
+  #expect(game(library, 70)?.name == "Half-Life")
+  #expect(game(library, 70)?.edit == nil)
+}
+
+@Test func queuedRestoreRunsOnApply() throws {
+  let f = try Fixture()
+  defer { f.remove() }
+  var library = try f.library()
+  try library.setName("Mine", for: 70)
+  try library.restore(70, mode: .saveOnly)
+  #expect(game(library, 70)?.name == "Mine")
+  #expect(game(library, 70)?.edit?.restoreQueued == true)
+  try library.applyAll()
+  #expect(game(library, 70)?.name == "Half-Life")
+  #expect(game(library, 70)?.edit == nil)
+}
+
+@Test func seesSteamOverwritingAndReapplies() throws {
+  let f = try Fixture()
+  defer { f.remove() }
+  var library = try f.library()
+  try library.setName("Mine", for: 70)
+  try f.steamRewrites()
+  try library.reload()
+  #expect(game(library, 70)?.name == "Half-Life")
+  #expect(game(library, 70)?.edit?.state == .overwritten)
+  #expect(try library.applyAll().applied == 1)
+  #expect(game(library, 70)?.name == "Mine")
+}
+
+@Test func mapsErrorCodes() throws {
+  let f = try Fixture()
+  defer { f.remove() }
+  var library = try f.library()
+  #expect(throws: ShelfmarkError.self) { try library.restore(70) }  // nothing saved
+  do {
+    try library.setSortAs("x", for: 4242)
+    Issue.record("expected an error")
+  } catch let error as ShelfmarkError {
+    guard case .failed = error else { Issue.record("wrong case: \(error)"); return }
+    #expect(error.message.contains("4242"))
+  }
+}
+
+@Test func waitsForTheFileToSettle() throws {
+  let f = try Fixture()
+  defer { f.remove() }
+  let start = Date()
+  #expect(Library.waitForSteamToQuit(appinfoPath: f.appinfo, timeoutMs: 5000, quietMs: 200))
+  #expect(Date().timeIntervalSince(start) >= 0.2)
+  #expect(!Library.waitForSteamToQuit(appinfoPath: f.appinfo, timeoutMs: 100, quietMs: 1000))
+}
