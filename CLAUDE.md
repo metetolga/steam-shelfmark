@@ -87,4 +87,4 @@ Only list facts checked against a real `appinfo.vdf` (checked 2026-12-07, Steam 
 4. `brew install --build-from-source metetolga/tap/steam-shelfmark`, `brew test`,
    `brew audit --strict --online --formula metetolga/tap/steam-shelfmark`, `brew style`; then push the tap.
 The formula's test embeds a `make_fixture ... 29` file as hex; regenerate it if the fixture changes.
-v0.1.0 released 2026-12-08 (tag on 4f5b1cc).
+v0.1.0 released 2026-12-08 (tag on 4f5b1cc). v0.5.1 released 2026-12-08 (tag on 5267ab0; CLI only, the app has no download yet).
