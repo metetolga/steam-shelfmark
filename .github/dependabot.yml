@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Keeps the GitHub Actions used by CI up to date: one grouped PR a month.
+# (Nothing else to watch: nlohmann-json comes from Homebrew, and the Swift
+# package has no dependencies.)
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]

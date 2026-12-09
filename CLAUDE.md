@@ -16,7 +16,7 @@ Swift side (the macOS app), from the repo root; needs Xcode selected (`xcode-sel
 ```sh
 swift build && swift test
 ```
-CI: `.github/workflows/ci.yml` (macOS; Release, Debug+sanitizers, and the Swift package) on every push to main and every PR.
+CI: `.github/workflows/ci.yml` (macOS; Release, Debug+sanitizers, and the Swift package) on every push to main, every PR, monthly (1st, 06:00 UTC) and by hand. Runners are pinned (`macos-26`, `ubuntu-26.04`), not `-latest`: move them each September with the new macOS/Xcode. Dependabot (`.github/dependabot.yml`) opens one grouped PR a month for the Actions. What to do when: `docs/maintenance.md`.
 Version: the `VERSION` file (CMake reads it; `cli_test.sh` checks `--version` matches).
 
 Formatting (CI fails otherwise): C++ with **clang-format 18.1.8** exactly (`.clang-format`; `pipx install clang-format==18.1.8`), Swift with Xcode's swift-format (`.swift-format`):
@@ -34,6 +34,7 @@ Formatting-only commits go into `.git-blame-ignore-revs`. swift-format comes wit
 - `src/cli/main.cpp` (the `kCommands` table drives parsing, argument checks and help; read-only commands), `src/cli/edit.cpp` (set-name, set-sortas, apply, list-overrides, remove, backups: only formats Session results): the `steam-shelfmark` CLI
 - `man/steam-shelfmark.1`: the man page (mdoc, hand-written; `mandoc -Tlint` must be clean). `cli_test.sh` checks it documents every command, so a new command needs an `.It Cm` entry.
 - `docs/manual-test-*.md`: manual tests against the real Steam (BG3, 1086940)
+- `docs/maintenance.md`: the maintenance checklists (after a Steam update, every September, Dependabot, bug reports)
 - `tests/`: synthetic files only, built in code (`fixtures.hpp`; `makeMixedFile` / `make_fixture <out> 29 mixed` has typed apps); shared helpers in `check.hpp`; `cli_test.sh` runs the real binary on `make_fixture` output with HOME in a temp dir
 - `Package.swift` (repo root): target `ShelfmarkCxx` compiles our C++ sources for Swift; `macos/Sources/ShelfmarkKit` wraps `Session` in Swift types (`Library.swift`) and holds the app's logic (`LibraryModel.swift`, @MainActor @Observable: filter/search, write mode, apply at launch and when Steam quits); `macos/Sources/Shelfmark` is the SwiftUI app (views + `SteamWatcher` only, no logic worth testing); `macos/Tests/` (Swift Testing, embedded fixtures; model tests fake Steam with `steamCheck:`). Swift interop: `import CxxStdlib` for std::string/std::vector conversions.
 - App bundle: `macos/make_app.sh [out]` → `dist/Shelfmark.app` + `dist/Shelfmark-<VERSION>.zip` + `.dmg` (app + Applications link; universal arm64+x86_64, release build, Info.plist from `macos/Info.plist.in`, ad-hoc signed, zipped with ditto). Not notarized (no Developer ID): Gatekeeper rejects it until the user clicks Open Anyway (README). CI's Swift job builds it, checks archs/version/bundle id/signature, and uploads the zip as artifact `Shelfmark-app`. `dist/` is gitignored.

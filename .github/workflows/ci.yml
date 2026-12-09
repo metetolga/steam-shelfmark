@@ -2,12 +2,19 @@
 # Build and test on macOS: a Release build, and a Debug build with
 # AddressSanitizer + UndefinedBehaviorSanitizer. Tests use generated files only.
 # Also checks formatting: clang-format 18 (C++) and swift-format (Swift).
+# Runners are pinned (not -latest) and moved on purpose each September, with
+# the new macOS and Xcode: see docs/maintenance.md.
 name: CI
 
 on:
   push:
     branches: [main]
   pull_request:
+  # Monthly, to catch breakage that comes without a commit (a runner image or
+  # Homebrew change) before a release does.
+  schedule:
+    - cron: "0 6 1 * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -21,7 +28,7 @@ jobs:
   # written for; other versions format a few constructs differently).
   clang-format:
     name: clang-format
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
       - name: Install clang-format 18
@@ -33,7 +40,7 @@ jobs:
 
   build-and-test:
     name: ${{ matrix.name }}
-    runs-on: macos-latest
+    runs-on: macos-26
     strategy:
       fail-fast: false
       matrix:
@@ -59,12 +66,14 @@ jobs:
   # The macOS app's Swift side: the C++ library through Swift's C++ interop.
   swift:
     name: Swift package
-    runs-on: macos-latest
+    runs-on: macos-26
     env:
       HOMEBREW_NO_AUTO_UPDATE: 1
       HOMEBREW_NO_INSTALL_CLEANUP: 1
     steps:
       - uses: actions/checkout@v7
+      - name: Show Xcode version
+        run: xcodebuild -version
       - name: Check Swift formatting
         run: |
           swift format --version
