@@ -1,7 +1,4 @@
-<div align="center">
-  <img src="docs/images/icon.png" alt="" width="128">
-  <h1>Shelfmark</h1>
-</div>
+<h1 align="center">Shelfmark <img src="docs/images/icon.png" alt="" width="96" align="middle"></h1>
 
 **Give the games in your Steam library the names and sort order you want, on your Mac.**
 
