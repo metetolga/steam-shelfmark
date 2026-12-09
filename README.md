@@ -231,3 +231,8 @@ Next:
 ## License
 
 GPL-3.0-or-later. See `LICENSE`.
+
+## Acknowledgements
+
+Built with [nlohmann/json](https://github.com/nlohmann/json) by Niels Lohmann
+(MIT License). Its license is included in Shelfmark.app (Shelfmark → About Shelfmark).

@@ -27,6 +27,9 @@ cp "$bin" "$app/Contents/MacOS/Shelfmark"
 sed "s/@VERSION@/$version/g" macos/Info.plist.in > "$app/Contents/Info.plist"
 plutil -lint -s "$app/Contents/Info.plist"
 cp LICENSE "$app/Contents/Resources/LICENSE"
+# Shown in Shelfmark > About Shelfmark; carries the MIT notice of nlohmann/json,
+# which is compiled into the binary (header-only), so it must ship with the app.
+cp macos/Credits.rtf "$app/Contents/Resources/Credits.rtf"
 
 # The icon: drawn at 1024 px by macos/icon/draw_icon.swift, scaled to every
 # size macOS uses, packed into AppIcon.icns (Info.plist: CFBundleIconFile).
